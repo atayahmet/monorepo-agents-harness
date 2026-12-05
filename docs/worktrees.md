@@ -87,6 +87,8 @@ Your session stays where it is. Move the work into the printed path (see
 [Move work into the worktree](#move-work-into-the-worktree)), and run the task's stages there (see
 [Gates and other checkouts](#gates-and-other-checkouts)). When `create` says agent files differ,
 review them first (see [What an unreviewed branch controls](#what-an-unreviewed-branch-controls)).
+`create` also says this on stderr, as one line, so an agent that runs the script alone learns it (see
+[The note on `create`](#the-note-on-create)).
 
 Git checks out **tracked files only**. Ignored files are not copied by git: `node_modules`, `.env`,
 build output and the `.turbo` cache are not in the new worktree. Two optional files let the project
@@ -205,6 +207,9 @@ is your step: an agent shows the command and never runs it (issue #99).
   once. After the move the stop gate blocks for the worktree's unfinished task.
 - Codex: `-C` sets the folder the session works in. Without `--all` the picker lists only the
   sessions of that folder, so the one you started in another checkout is missing.
+- Unattended runs: with no developer to type the command, the agent stops after `create`, hands off
+  the path and the command, and runs no stage from the main checkout. The stop gate only warns about
+  another checkout, so a run that goes on there would edit the worktree without the block.
 - A moved session runs the branch's configuration. Review the branch first (see
   [What an unreviewed branch controls](#what-an-unreviewed-branch-controls)).
 - A moved session also takes the conversation with it. The branch's instructions act on it, and the
@@ -276,6 +281,10 @@ Code and Codex store folder trust under the main repository (see
 [Per-adapter notes](#per-adapter-notes)).
 
 ### The note on `create`
+
+`create` ends with one stderr line, `your session stays where it is`: it says to move the session into
+the printed path, run the task's stages there, and look in "Move work into the worktree" for the
+commands. It is printed for a new worktree and on a re-run. stdout is still the path alone.
 
 `create` compares what is committed (`HEAD`) in the main checkout and in the worktree. When some
 agent files differ, stderr says `agent files differ` and lists them. It does so for a new worktree

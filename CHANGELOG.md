@@ -17,6 +17,31 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.56] - 2026-12-05
+
+### Changed
+
+- **The worktree rule says how the session gets into the worktree** (issue #108). Until now the rule and
+  the agent-workflow skill said "work in the path it prints" and nothing about the move, so an agent
+  that ran `worktree.sh create` alone could keep working from the main checkout, where the stop gate
+  only warns about the worktree's task. The rule and the skill now say: show the developer the printed
+  path and the command that moves the session there, run the task's stages only after the session is
+  inside the worktree, and never run the move yourself. In an unattended run, with no developer to move
+  the session, the agent stops after `create`, hands off the path and the command, and runs no stage
+  from the main checkout.
+- **`worktree.sh create` ends with one stderr line**, `your session stays where it is`, that says to
+  move the session into the printed path, run the task's stages there, and read `docs/worktrees.md`
+  ("Move work into the worktree") for the commands. It is printed for a new worktree and on a re-run.
+  stdout is still the path alone and the exit code does not change.
+- `docs/worktrees.md` documents the line and the unattended case.
+
+### Upgrade Notes
+
+`core/root-AGENTS.md` changed (Critical Gotcha "Worktrees go through the harness script"). The update's
+`AGENTS.md` merge step offers the new text with your approval. The bundle sync copies
+`core/scripts/worktree.sh`, `core/skills/agent-workflow/SKILL.md` and `docs/worktrees.md`. Upgrade
+prompt: `changelogs/version-0.4.0-rc.56.md`.
+
 ## [0.4.0-rc.55] - 2026-12-05
 
 ### Added
