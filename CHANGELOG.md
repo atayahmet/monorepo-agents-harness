@@ -17,6 +17,36 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.55] - 2026-12-05
+
+### Added
+
+- **`forge.sh create` prints a one-click new-PR link when nothing can open the PR** (issue #114). With no
+  CLI, token, MCP server or project skill, `create` still exits 3 and opens nothing, but the paste-ready
+  block now has a link built from the `origin` remote with every value percent-encoded (`&`, `#`, `%`,
+  space, newline, non-ASCII), then the title and the description as plain text. On GitHub the link also
+  fills in the title and the description (`compare/<base>...<head>?quick_pull=1&title=...&body=...`, on
+  the remote's own host); a description that would push the link past 6000 characters is left out of it
+  and printed instead. Bitbucket Cloud ignores `title` and `description` in the URL (tested), and GitLab
+  and Gitea are unconfirmed, so their links carry no prefill and the output says the form will not be
+  prefilled from the link; for Bitbucket it adds that a one-commit branch is prefilled from its commit
+  message. A forge gets title/body parameters only after a test on a real repository.
+- **`forge.sh create --open` and `--copy`**: open that link (`open` or `xdg-open`) and put the
+  description on the clipboard (`pbcopy`, `wl-copy` or `xclip`). Both are optional, create-only, ignored
+  when the harness can open the PR itself, skipped with one line when the tool is missing, and never run
+  under `--explain`. `create` still never pushes.
+
+### Changed
+
+- The paste-ready link for GitLab, Bitbucket and Gitea now percent-encodes branch names (the `/` stays),
+  and the GitHub link uses the remote's host instead of `github.com`.
+
+### Upgrade Notes
+
+Nothing to run. The bundle sync copies `core/scripts/forge.sh`, `core/skills/intent-workflow/SKILL.md`.
+`core/root-AGENTS.md` is unchanged. Not verified: GitLab and Gitea prefill, and Bitbucket with several
+commits. GitLab push options (`-o merge_request.create`) are a separate decision.
+
 ## [0.4.0-rc.54] - 2026-12-05
 
 ### Fixed

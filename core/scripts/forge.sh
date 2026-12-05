@@ -27,7 +27,7 @@
 #   forge.sh reviews <ref>
 #   forge.sh issues --search <text> [--search <text> ...]
 #   forge.sh create --head <branch> --title <text> (--body <text> | --body-file <file>) [--base <branch>]
-#                   [--draft] [--yes] [--explain]
+#                   [--draft] [--yes] [--open] [--copy] [--explain]
 #   forge.sh approve <ref> [--body <text>] [--yes] [--explain]
 #   forge.sh merge <ref> [--explain]
 #   forge.sh paste <ref>
@@ -49,6 +49,11 @@
 #   --body-file <f>  for `create`: read the PR description from a file.
 #   --draft          for `create`: open a draft. Refused (exit 3) on a forge with no draft state.
 #   --yes            for `approve` and `create`: the developer's in-turn consent. Without it nothing is written.
+#   --open           for `create`, when the harness cannot open the PR itself: open the link in the
+#                    browser (`open` or `xdg-open`). Ignored when it can. Skipped, with one line, when
+#                    neither tool exists.
+#   --copy           for `create`, same case: put the description on the clipboard (`pbcopy`,
+#                    `wl-copy` or `xclip`). Skipped, with one line, when none exists.
 #   --explain        for `approve`, `create` and `merge`: print what would run and exit 0 without writing
 #
 # How the forge is decided, first hit wins:
@@ -77,7 +82,12 @@
 #         and it OUTRANKS a generic command when the two disagree - the report says so instead of
 #         silently overriding the project.
 #   none  exit 3 with paste-ready steps. A missing read path is reported as a missing read path,
-#         never as "no approval" and never as "nothing is open".
+#         never as "no approval" and never as "nothing is open". For `create` the steps are a link to
+#         the forge's new-PR page (built from the origin remote, every value percent-encoded) and the
+#         title and description as plain text. The link carries the title and description only on a
+#         forge where that was tested on a real repository: GitHub. Bitbucket Cloud ignores them in
+#         the URL (tested), GitLab and Gitea are unconfirmed, so those links say the form will not be
+#         prefilled. A link over 6000 characters leaves the description out and says so.
 #
 # HARD RULES:
 #   - The harness's own repository is never refused here. That guard belongs to issue filing
@@ -89,7 +99,8 @@
 #   - Every REST merge pins its method explicitly (merge_method=merge / squash=false), so the method
 #     is visible in the recorded request rather than implied by a server default.
 #   - `create` opens a pull request and nothing else: it never pushes, approves, merges or assigns
-#     reviewers. A PR that is already open for the head branch is reported, never duplicated, and a
+#     reviewers. The one other thing it may do is `--open` / `--copy` on the developer's own machine,
+#     and only when the harness could not open the PR; `--explain` never runs them. A PR that is already open for the head branch is reported, never duplicated, and a
 #     create is CONFIRMED by the PR url the forge returns - a 2xx with no url is reported as unconfirmed.
 #   - An approval is CONFIRMED, never assumed: `approve` re-reads the review board after writing and
 #     reports an unconfirmable write as unconfirmed. It never merges, and it never reports an
@@ -102,7 +113,8 @@
 #             claim a write happened.
 # Dependencies: git, awk, sed, curl and jq only for the rest rung (a missing curl or jq makes that
 #             rung unusable, which is reported like any other missing mechanism); a platform CLI only
-#             for its own rung. Every absence is a supported path.
+#             for its own rung; open, xdg-open, pbcopy, wl-copy and xclip only for --open / --copy.
+#             Every absence is a supported path.
 # Knobs (env): HARNESS_FORGE - platform override, same as --forge.
 
 set -euo pipefail
@@ -149,17 +161,24 @@ web_host() {
 # strip_git <slug> - 'o/n.git' and 'o/n/' are the same repository.
 strip_git() { printf '%s' "$1" | sed -e 's#\.git$##' -e 's#/*$##'; }
 
-# url_encode <string> - percent-encode a path segment for a REST path. GitLab addresses a project by
-# its full path, so 'group/sub/project' has to become group%2Fsub%2Fproject. Byte by byte in bash:
-# awk's gsub replacement is a string, not a printf conversion, so '%02X' there would be literal.
+# url_encode <string> [<keep>] - percent-encode a path segment for a REST path. GitLab addresses a
+# project by its full path, so 'group/sub/project' has to become group%2Fsub%2Fproject. <keep> lists
+# extra characters to leave as they are (a PR link keeps the '/' of a branch name). Byte by byte in
+# bash: awk's gsub replacement is a string, not a printf conversion, so '%02X' there would be literal.
+# LC_ALL=C makes a character one byte, so a UTF-8 title encodes the same in every locale.
 url_encode() {
-  local s="$1" out="" i c n
+  local s="$1" keep="${2:-}" out="" i c n t LC_ALL=C
   n=${#s}; i=0
   while [ "$i" -lt "$n" ]; do
     c="${s:$i:1}"
     case "$c" in
       [A-Za-z0-9._~-]) out="$out$c" ;;
-      *)              out="$out$(printf '%%%02X' "'$c")" ;;
+      *)
+        case "$keep" in
+          *"$c"*) out="$out$c" ;;
+          # '& 255': a byte above 0x7F would otherwise print sign-extended (%FFFFFFFFFFFFFFC3).
+          *) printf -v t '%d' "'$c"; printf -v t '%%%02X' $((t & 255)); out="$out$t" ;;
+        esac ;;
     esac
     i=$((i + 1))
   done
@@ -924,18 +943,92 @@ create_handoff_report() {
   printf 'forge: the harness cannot open this pull request itself. Nothing was opened.\n'
 }
 
+# The longest link create_paste_report puts in front of a developer. Browsers and forges refuse a
+# very long URL; GitHub's limit is around 8 KB, so this leaves room.
+PR_LINK_MAX=6000
+PR_LINK_URL=""
+
+# create_paste_report - the "none" rung: a link to the forge's new-PR page, then the title and the
+# description as plain text. A link fills in the title and the description only on a forge where that
+# was TESTED on a real repository: today GitHub (documented query parameters). Bitbucket Cloud ignores
+# `title` and `description` in the URL (tested); GitLab and Gitea are unconfirmed. A link that a forge
+# ignores is never presented as working, so those say that the form will not be prefilled.
 create_paste_report() {
-  local platform="$1" host="$2" proj="$3" head="$4" base="$5" title="$6" body="$7" url=""
+  local platform="$1" host="$2" proj="$3" head="$4" base="$5" title="$6" body="$7"
+  local url="" note="" h b t full
+  h="$(url_encode "$head" /)"; b="$(url_encode "$base" /)"
+  PR_LINK_URL=""
   case "$platform" in
-    github)    url="https://github.com/$proj/compare/$base...$head?expand=1" ;;
-    gitlab)    url="https://$host/$proj/-/merge_requests/new?merge_request[source_branch]=$head&merge_request[target_branch]=$base" ;;
-    bitbucket) url="https://$host/$proj/pull-requests/new?source=$head&dest=$base" ;;
-    gitea)     url="https://$host/$proj/compare/$base...$head" ;;
+    github)
+      url="https://${host:-github.com}/$proj/compare/$b...$h?quick_pull=1"
+      t="$(url_encode "$title")"
+      full="$url&title=$t&body=$(url_encode "$body")"
+      if [ "${#full}" -le "$PR_LINK_MAX" ]; then
+        url="$full"; note="the link fills in the title and the description."
+      elif [ "$(( ${#url} + 7 + ${#t} ))" -le "$PR_LINK_MAX" ]; then
+        url="$url&title=$t"
+        note="the description is too long for a link: the link fills in the title only. Copy the description below."
+      else
+        note="the title and the description are too long for a link. Copy them below."
+      fi ;;
+    gitlab)
+      [ -z "$host" ] || url="https://$host/$proj/-/merge_requests/new?merge_request[source_branch]=$h&merge_request[target_branch]=$b"
+      note="the form will not be prefilled from the link; copy the title and the description below." ;;
+    bitbucket)
+      [ -z "$host" ] || url="https://$host/$proj/pull-requests/new?source=$h&dest=$b"
+      note="the form will not be prefilled from the link; copy the title and the description below. A one-commit branch is prefilled from its commit message." ;;
+    gitea)
+      [ -z "$host" ] || url="https://$host/$proj/compare/$b...$h"
+      note="the form will not be prefilled from the link; copy the title and the description below." ;;
   esac
+  PR_LINK_URL="$url"
   printf '\n--- forge ---\n%s (%s)\n--- open the pull request yourself ---\n' "${platform:-unknown}" "${host:-<none>}"
-  [ -z "$url" ] || printf '%s\n' "$url"
+  if [ -n "$url" ]; then printf '%s\n' "$url"; fi
+  if [ -n "$note" ]; then printf 'note: %s\n' "$note"; fi
   printf -- '--- head -> base ---\n%s -> %s\n--- title ---\n%s\n--- description ---\n%s\n' "$head" "$base" "$title" "$body"
   printf 'The branch stays pushed, and the intent stays valid without a pr: field.\n'
+}
+
+# first_tool <name>... - print the first of these programs that exists. 1 when none does.
+first_tool() {
+  local t
+  for t in "$@"; do
+    if command -v "$t" >/dev/null 2>&1; then printf '%s' "$t"; return 0; fi
+  done
+  return 1
+}
+
+# create_local_aids <body> - --open and --copy after the paste block. Both are conveniences on the
+# developer's own machine: neither is a dependency, a missing tool is one line, and --explain never
+# runs either. The link is opened, never fetched, and nothing leaves the machine except through the
+# browser or clipboard the developer already has.
+create_local_aids() {
+  local body="$1" t=""
+  if [ "$want_open" -eq 1 ]; then
+    if [ -z "$PR_LINK_URL" ]; then
+      printf 'forge: --open: there is no link to open for this forge\n'
+    elif [ "$explain" -eq 1 ]; then
+      printf 'forge: would open the link (--explain: nothing was opened)\n'
+    elif t="$(first_tool open xdg-open)"; then
+      if "$t" "$PR_LINK_URL" </dev/null >/dev/null 2>&1; then printf 'forge: opened the link with %s\n' "$t"
+      else printf 'forge: %s could not open the link - use the link above\n' "$t"; fi
+    else
+      printf 'forge: --open: no way to open a link here (no open or xdg-open) - use the link above\n'
+    fi
+  fi
+  if [ "$want_copy" -eq 1 ]; then
+    if [ "$explain" -eq 1 ]; then
+      printf 'forge: would copy the description to the clipboard (--explain: nothing was copied)\n'
+    elif t="$(first_tool pbcopy wl-copy xclip)"; then
+      if { if [ "$t" = xclip ]; then printf '%s' "$body" | xclip -selection clipboard; else printf '%s' "$body" | "$t"; fi; } >/dev/null 2>&1; then
+        printf 'forge: copied the description to the clipboard with %s\n' "$t"
+      else
+        printf 'forge: %s could not copy the description - copy it from above\n' "$t"
+      fi
+    else
+      printf 'forge: --copy: no clipboard tool here (no pbcopy, wl-copy or xclip) - copy the description from above\n'
+    fi
+  fi
 }
 
 # --- argument parsing ------------------------------------------------------------------------------
@@ -950,6 +1043,7 @@ esac
 
 FORGE_OVERRIDE=""; ref_arg=""; explain=0; searches=""; repo_override=""; approve_body=""; approve_now=0
 create_head=""; create_base=""; create_title=""; create_body=""; create_body_file=""; create_draft=0
+want_open=0; want_copy=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --forge)  [ -n "${2:-}" ] || usage; FORGE_OVERRIDE="$2"; shift 2 ;;
@@ -987,6 +1081,11 @@ while [ $# -gt 0 ]; do
     --draft)
       case "$cmd" in
         create) create_draft=1; shift ;;
+        *) echo "forge: unknown option: $1" >&2; usage ;;
+      esac ;;
+    --open|--copy)
+      case "$cmd" in
+        create) if [ "$1" = "--open" ]; then want_open=1; else want_copy=1; fi; shift ;;
         *) echo "forge: unknown option: $1" >&2; usage ;;
       esac ;;
     # --repo is for `issues`, where the board may be a different repository than the current one.
@@ -1284,6 +1383,7 @@ case "$cmd" in
     if ! probe_read "$PLATFORM" "$HOST"; then
       create_handoff_report "$PLATFORM" "$HOST" "$PROJECT" "$create_head" "$create_base" "$create_title" "$create_body" "$create_draft"
       create_paste_report "$PLATFORM" "$HOST" "$PROJECT" "$create_head" "$create_base" "$create_title" "$create_body"
+      create_local_aids "$create_body"
       not_done "the PR for $create_head on $PLATFORM was NOT opened - the harness cannot reach it"
     fi
     existing="$(open_pr_for_head "$PLATFORM" "$HOST" "$PROJECT" "$create_head")"
