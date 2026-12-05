@@ -44,6 +44,7 @@ Release procedure (harness maintainers):
 
 - Nothing to run or merge: the bundle sync and the adapter refresh copy the changed files.
 - An intent dispatched before this release keeps the phases it already filed; nothing is re-split.
+- Optional follow-ups: see `changelogs/version-0.4.0-rc.53.md`.
 
 ## [0.4.0-rc.52] - 2026-11-28
 
