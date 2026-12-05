@@ -9,11 +9,17 @@
 #   bash .agents/monorepo-agents-harness/core/scripts/install-adapter.sh claude-code
 #
 #   install-adapter.sh <claude-code|codex|opencode> [--refresh] [--project-name <name>]
+#                      [--followups-file <path>]
 #
 #   --refresh           run only the copy/link/retire rows; never touch config files (merge/tmpl rows).
 #                       This is the mode a harness UPDATE uses: re-running a config merge would
 #                       duplicate hook entries, re-running a copy/symlink cannot.
 #   --project-name <n>  value for {{PROJECT_NAME}} (default: package.json .name, else repo dir name)
+#   --followups-file <p> append the `Needs you:` lines to <p> instead of printing the block, so a caller
+#                       (install-harness.sh --adapter) can show one combined list
+#
+# A `pointer <name>` row adds <name> to .agents/pointers.txt (the pointer files agents-tree.sh links next
+# to each AGENTS.md) when absent. It is a config row: skipped in --refresh, never reorders or removes a line.
 #
 # An existing config file is NEVER modified: the adapter's version is written next to it as
 # <file>.harness-proposed and reported, so you (or your agent) merge it deliberately. When the
@@ -36,12 +42,16 @@ BUNDLE="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
 AGENT=""
 REFRESH=0
 PROJECT_NAME=""
+FOLLOWUPS_FILE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --refresh)      REFRESH=1; shift ;;
     --project-name) PROJECT_NAME="${2:-}"; shift 2 ;;
-    -h|--help)      sed -n '3,21p' "$0"; exit 0 ;;
+    --followups-file) FOLLOWUPS_FILE="${2:-}"
+                    [ -n "$FOLLOWUPS_FILE" ] || { echo "install-adapter: --followups-file needs a path" >&2; exit 2; }
+                    shift 2 ;;
+    -h|--help)      sed -n '3,25p' "$0"; exit 0 ;;
     -*) echo "install-adapter: unknown argument: $1" >&2; exit 2 ;;
     *)  [ -z "$AGENT" ] || { echo "install-adapter: only one agent per run" >&2; exit 2; }
         AGENT="$1"; shift ;;
@@ -125,6 +135,23 @@ while read -r verb path target; do
         note "$path is retired (no longer part of the harness), but it has local edits, so it was left in place — delete it yourself once you have kept what you need."
       fi
       ;;
+    pointer)
+      [ "$REFRESH" -eq 1 ] && { echo "  . .agents/pointers.txt (config row, skipped in --refresh)"; continue; }
+      case "$path" in ''|AGENTS.md|*[!A-Za-z0-9._-]*) fail "pointer row with an invalid file name: $path"; continue ;; esac
+      pfile="$ROOT/.agents/pointers.txt"
+      if [ ! -e "$pfile" ]; then
+        mkdir -p "$ROOT/.agents"
+        printf '# Pointer files agents-tree.sh links next to each AGENTS.md: one plain file name per line.\n# No file means CLAUDE.md only. Add GEMINI.md here if you use Gemini.\n%s\n' "$path" >"$pfile" \
+          && { echo "  + .agents/pointers.txt ($path)"; applied=$((applied + 1)); } \
+          || fail "could not write: .agents/pointers.txt"
+      elif grep -qxF -- "$path" "$pfile" 2>/dev/null; then
+        echo "  = .agents/pointers.txt lists $path"
+      else
+        { if [ -s "$pfile" ] && [ -n "$(tail -c 1 "$pfile")" ]; then printf '\n'; fi; printf '%s\n' "$path"; } >>"$pfile" \
+          && { echo "  + .agents/pointers.txt += $path"; applied=$((applied + 1)); } \
+          || fail "could not update: .agents/pointers.txt"
+      fi
+      ;;
     merge|tmpl)
       [ "$REFRESH" -eq 1 ] && { echo "  . $path (config row, skipped in --refresh)"; continue; }
       src="$ADAPTER/$path"
@@ -169,9 +196,13 @@ else
   echo "install-adapter: confirm with -> bash .agents/monorepo-agents-harness/core/scripts/audit-install.sh"
 fi
 if [ "${#followups[@]}" -gt 0 ]; then
-  echo
-  echo "Needs you:"
-  for f in "${followups[@]}"; do echo "  - $f"; done
+  if [ -n "$FOLLOWUPS_FILE" ]; then
+    printf '%s\n' "${followups[@]}" >>"$FOLLOWUPS_FILE" || fail "could not write the follow-ups to $FOLLOWUPS_FILE"
+  else
+    echo
+    echo "Needs you:"
+    for f in "${followups[@]}"; do echo "  - $f"; done
+  fi
 fi
 if [ -n "$TRASH" ]; then
   echo

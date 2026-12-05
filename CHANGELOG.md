@@ -17,6 +17,40 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.57] - 2026-12-05
+
+### Added
+
+- **A fresh install seeds each workspace's `AGENTS.md` and pointer file** (issue #115). For every workspace
+  except the repo root that has no `AGENTS.md`, `scaffold-workspace-agents.sh` (so `install-harness.sh`)
+  writes a short one from facts a script can read: the package name, the `package.json` scripts as a
+  commands table (`pnpm --filter`, `yarn workspace` or `npm run -w`, from the lockfile), and a link to the
+  root `AGENTS.md`. Line 1 marks it as a seed, so `/monorepo-harness-init` replaces it through its usual
+  diff. The pointer link comes from `agents-tree.sh link`. An existing `AGENTS.md` or a plain `CLAUDE.md`
+  is never changed.
+- **`install-harness.sh --adapter <claude-code|codex|opencode>`** (repeatable) installs the core, then each
+  adapter, with one combined `Needs you:` list, then runs `audit-install.sh`. An unknown name exits 2
+  before anything is written; a failing step exits 1. Without the flag nothing changes.
+  `install-adapter.sh --followups-file <path>` is how the adapter hands its follow-ups to the caller.
+- **`.agents/pointers.txt`** names the pointer files, one per line. `agents-tree.sh` `survey`, `link` and
+  `lint` read it; an unlisted pointer is not created and not required. A new adapter-manifest verb,
+  `pointer <name>`, adds a name to it (claude-code: `pointer CLAUDE.md`), so Claude Code always keeps
+  `CLAUDE.md`. `audit-install.sh` reports an existing list that leaves it out.
+
+### Changed
+
+- **No `.agents/pointers.txt` means `CLAUDE.md` only.** `link` stops creating `GEMINI.md`, and `lint` stops
+  failing when it is missing. Existing `GEMINI.md` links stay. A Gemini project lists `GEMINI.md` in the file.
+- `audit-install.sh` reports a workspace without an `AGENTS.md` as a gap.
+- `INSTALL.md` and the README quickstart are one command; `INSTALL.md` stays under 100 lines.
+
+### Upgrade Notes
+
+`core/root-AGENTS.md` did not change. The bundle sync copies the scripts, the seed template
+`core/workspace-agents-template/AGENTS.md` and the new adapter manifest row. Upgrade prompt:
+`changelogs/version-0.4.0-rc.57.md` (a workspace without an `AGENTS.md` shows up in the audit; Gemini users
+create `.agents/pointers.txt`).
+
 ## [0.4.0-rc.56] - 2026-12-05
 
 ### Changed

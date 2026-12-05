@@ -5,7 +5,8 @@ description: Build or audit the nested AGENTS.md tree for one workspace (not the
 Follow the shared instructions in
 `.agents/monorepo-agents-harness/core/skills/agents-init/SKILL.md` exactly. The mechanics script is
 `bash .agents/monorepo-agents-harness/core/scripts/agents-tree.sh` (`survey`, `candidates`, `link`,
-`lint`). The canonical form is `AGENTS.md` plus `CLAUDE.md`/`GEMINI.md` symlinks to it.
+`lint`). The canonical form is `AGENTS.md` plus symlinks to it for each pointer file in
+`.agents/pointers.txt` (default `CLAUDE.md`; `GEMINI.md` only when listed).
 
 1. `<workspace>`: resolve it (path, package name or alias; ask when ambiguous). Read the root
    `AGENTS.md` and `.agents/rules/*.md`, then run `agents-tree.sh survey` and summarize the

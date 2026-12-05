@@ -70,6 +70,10 @@ test enforces the boundary.
   `tmpl`/`merge` file that is missing the import its shipped template carries, and
   `install-adapter.sh` names the one-line fix. Detection is template-driven, so a future
   pointer-based adapter is covered with no change to `core/`.
+- **Pointer files are one list, `.agents/pointers.txt`** (issue #115): one plain file name per line, read
+  by `agents-tree.sh` `survey`, `link` and `lint`. No file means `CLAUDE.md` only; `GEMINI.md` exists only
+  when listed. An adapter whose agent needs a pointer file adds a `pointer <name>` manifest row
+  (claude-code: `pointer CLAUDE.md`); `audit-install.sh` reports a list that leaves it out.
 - **The start-of-task reminder is the root `AGENTS.md` checklist, read at run time.** The
   "Before You Start" reminder is never a hand-copied list: `core/scripts/checklist-reminder.sh`
   extracts the `## Before You Start — Mandatory Checklist` section from the installed root
@@ -293,7 +297,7 @@ test enforces the boundary.
    `core/prompts/harness-update.md` and defers to `core/skills/harness-update/SKILL.md` (see the
    three existing ones), or point users at that prompt when the agent has no command mechanism.
 5. **Package it** as `adapters/<your-agent>/` with a `manifest.txt` — one `copy`/`link`/`merge`/`tmpl`
-   row per file the adapter installs (and a `retire` row for one a later release drops), which is what `core/scripts/install-adapter.sh` executes and
+   row per file the adapter installs (a `retire` row for one a later release drops, a `pointer` row for a pointer file its agent needs), which is what `core/scripts/install-adapter.sh` executes and
    `core/scripts/audit-install.sh` verifies. Never describe a copy step in prose (`adapters/AGENTS.md`
    rule 4). Add the agent to the `for agent in ...` loop in `audit-install.sh`, then write an
    `INSTALL.md` (≤100 lines: prerequisites, the one install command, the "what maps to what" table,

@@ -28,8 +28,9 @@ in the same change.
    `INSTALL.md`. Verbs: `copy` (overwrite, idempotent), `link` (symlink into the bundle), `merge`
    (never clobber; propose `<file>.harness-proposed`), `tmpl` (same, with placeholders resolved),
    `retire` (a file an earlier version shipped: moved to the trash when its sha256 matches a listed
-   shipped version, reported when edited). Anything an update must not re-run belongs on
-   `merge`/`tmpl`, never `copy`. Renaming or dropping a `copy` row means adding a `retire` row for the
+   shipped version, reported when edited), `pointer <name>` (adds `<name>` to `.agents/pointers.txt`, the
+   pointer files `agents-tree.sh` links next to each `AGENTS.md`; skipped in `--refresh`). Anything an
+   update must not re-run belongs on `merge`/`tmpl`/`pointer`, never `copy`. Renaming or dropping a `copy` row means adding a `retire` row for the
    old path, with the sha256 of every version that shipped it.
 5. **One README (user guide) and one INSTALL.md (install guide) per adapter, INSTALL.md ≤100 lines.**
    The README explains what the adapter gives you, the available slash commands, a typical workflow,

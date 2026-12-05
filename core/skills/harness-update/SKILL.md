@@ -148,7 +148,7 @@ prompts. So a release with no prompt is still covered.
     This is what actually gets newly-added entry-point files (a new command, skill or subagent) into
     an already-adapted project — do not skip it and do not demote it to a manual follow-up.
     - `--refresh` re-applies only the manifest's `copy`/`link`/`retire` rows, which are idempotent, and
-      **skips every `merge`/`tmpl` config row** — re-running a config merge would duplicate hook
+      **skips every `merge`/`tmpl`/`pointer` config row** — re-running a config merge would duplicate hook
       entries. If a release actually changed an adapter's hook/config definitions, say so in the
       step 11 follow-ups and let the user apply it; never write their config file for them here.
     - A non-zero exit names the rows that could not be satisfied. Report them; do not claim success.

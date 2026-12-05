@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
 # agents-tree.sh - mechanics for a workspace's AGENTS.md tree (skill: core/skills/agents-init/SKILL.md).
 #
-# Canonical form: AGENTS.md is the file; CLAUDE.md and GEMINI.md next to it are symlinks to it.
+# Canonical form: AGENTS.md is the file; the pointer files next to it (CLAUDE.md by default) are
+# symlinks to it. Which pointers the project wants is one list, .agents/pointers.txt (see below).
 # The agent writes the content; this script surveys, ranks, links and lints. Only `link` writes.
 #
 # Usage (from anywhere inside the target repo; <ws> is a path such as apps/web, or . for the root):
 #   agents-tree.sh survey [--workspace <ws>]   every AGENTS.md / CLAUDE.md / GEMINI.md, then drift
 #   agents-tree.sh candidates <ws> [--limit N] directories ranked for a nested AGENTS.md (default 20)
-#   agents-tree.sh link <ws>                   create missing CLAUDE.md/GEMINI.md symlinks (never
-#                                              replaces a plain file)
+#   agents-tree.sh link <ws>                   create missing pointer symlinks (never replaces a plain
+#                                              file)
 #   agents-tree.sh lint <ws> [--root-max N] [--nested-max N]
 #                                              read-only checks; budgets default to 80 / 150 lines
 #
+# Pointers: .agents/pointers.txt names the pointer files, one plain file name per line (`#` comments and
+#   blank lines ignored), e.g. CLAUDE.md and GEMINI.md. No file means CLAUDE.md only. survey, link and lint
+#   read this one list: a pointer that is not in it is not created and not required. A line that is a path
+#   or AGENTS.md is ignored with a warning on stderr.
+#
 # survey prints TSV `path lines claude gemini headings`, then a `drift:` block (`path reason`).
 #   claude/gemini: symlink | file | missing | -> <target> (a symlink to something else) | - (no AGENTS.md)
+#   drift reports a missing pointer only for a listed one; a plain or wrong CLAUDE.md/GEMINI.md is always drift.
 # candidates prints TSV `score dir files index tests importers hint`, best first. importers counts
 #   files outside the directory whose import/require specifier contains the directory's name.
 # lint prints `FAIL <file>: <reason>` for: over budget, a missing or wrong symlink, a backticked path
@@ -21,7 +28,8 @@
 #   is an existing dir; resolved from the file's dir, then <ws>, then the repo root), a nested file
 #   its nearest parent AGENTS.md does not mention, 5+ consecutive lines copied from the root AGENTS.md
 #   or .agents/rules/*.md. Fenced code, URLs, globs, <placeholders>, bare file names, /commands and
-#   lines carrying `agents-tree:ignore` are not path-checked. Plain CLAUDE.md/GEMINI.md drift prints as WARN.
+#   lines carrying `agents-tree:ignore` are not path-checked. Plain pointer files without an AGENTS.md
+#   (CLAUDE.md, GEMINI.md and every listed name) print as WARN. Pointers are checked only when listed.
 #
 # Exit codes: 0 ok | 1 lint failure | 2 usage.
 
@@ -70,6 +78,42 @@ link_state() {
 headings() { awk '/^```/{f=!f; next} !f && /^## /{sub(/^## +/, ""); printf "%s%s", (n++?";":""), $0}' "$1"; }
 lines_of() { wc -l < "$1" | tr -d ' '; }
 
+# pointer_names - the pointer files the project wants, one per line: .agents/pointers.txt, else CLAUDE.md.
+# Only a plain file name counts; a path, AGENTS.md or a repeat is dropped (the first two with a warning).
+pointer_names() {
+  local f="$ROOT/.agents/pointers.txt" line n seen=" " any=0
+  if [ -f "$f" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line%%#*}"; n="$(printf '%s' "$line" | tr -d '[:space:]')"
+      [ -n "$n" ] || continue
+      case "$n" in
+        AGENTS.md|*[!A-Za-z0-9._-]*|.|..)
+          echo "agents-tree: ignored .agents/pointers.txt line '$n' (a pointer is a plain file name other than AGENTS.md)" >&2; continue ;;
+      esac
+      case "$seen" in *" $n "*) continue ;; esac
+      seen="$seen$n "; any=1; printf '%s\n' "$n"
+    done < "$f"
+    [ "$any" = 1 ] && return 0
+  fi
+  echo CLAUDE.md
+}
+# is_pointer <name> <list> - is <name> one of the newline-separated names in <list>?
+is_pointer() { printf '%s\n' "$2" | grep -qxF -- "$1"; }
+# known_pointer_names <list> - CLAUDE.md, GEMINI.md and every listed name, once each: the names a plain
+# file next to (or without) an AGENTS.md is reported for, whether or not the project lists them.
+known_pointer_names() {
+  local n seen=" "
+  for n in CLAUDE.md GEMINI.md $1; do
+    case "$seen" in *" $n "*) continue ;; esac
+    seen="$seen$n "; printf '%s\n' "$n"
+  done
+}
+# find_names_expr <names> - set FIND_NAMES to the find expression matching AGENTS.md and the given names.
+find_names_expr() {
+  local n; FIND_NAMES=(-name AGENTS.md)
+  for n in $1; do FIND_NAMES+=(-o -name "$n"); done
+}
+
 cmd_survey() {
   local base="$ROOT"
   while [ $# -gt 0 ]; do
@@ -78,8 +122,10 @@ cmd_survey() {
       *) die "survey: unknown option: $1" ;;
     esac
   done
-  local dirs d f n s drift="" na=0 np=0
-  dirs="$(find_pruned "$base" \( -name AGENTS.md -o -name CLAUDE.md -o -name GEMINI.md \) | while IFS= read -r f; do dirname "$f"; done | LC_ALL=C sort -u)"
+  local dirs d f n s drift="" na=0 np=0 want known
+  want="$(pointer_names)"; known="$(known_pointer_names "$want")"
+  find_names_expr "$known"
+  dirs="$(find_pruned "$base" \( "${FIND_NAMES[@]}" \) | while IFS= read -r f; do dirname "$f"; done | LC_ALL=C sort -u)"
   printf 'path\tlines\tclaude\tgemini\theadings\n'
   while IFS= read -r d; do
     [ -n "$d" ] || continue
@@ -88,17 +134,17 @@ cmd_survey() {
       na=$((na+1))
       local c g; c="$(link_state "$d" CLAUDE.md)"; g="$(link_state "$d" GEMINI.md)"
       printf '%sAGENTS.md\t%s\t%s\t%s\t%s\n' "$r" "$(lines_of "$d/AGENTS.md")" "$c" "$g" "$(headings "$d/AGENTS.md")"
-      for n in CLAUDE.md GEMINI.md; do
+      for n in $known; do
         s="$(link_state "$d" "$n")"
         case "$s" in
           symlink) ;;
-          missing) drift="$drift${r}AGENTS.md	$n missing"$'\n' ;;
+          missing) is_pointer "$n" "$want" && drift="$drift${r}AGENTS.md	$n missing"$'\n' ;;
           file)    drift="$drift${r}$n	plain $n next to AGENTS.md (should be a symlink)"$'\n' ;;
           *)       drift="$drift${r}$n	symlink $s, not to AGENTS.md"$'\n' ;;
         esac
       done
     else
-      for n in CLAUDE.md GEMINI.md; do
+      for n in $known; do
         [ -e "$d/$n" ] || continue
         np=$((np+1))
         printf '%s%s\t%s\t-\t-\t%s\n' "$r" "$n" "$(lines_of "$d/$n")" "$(headings "$d/$n")"
@@ -172,11 +218,11 @@ cmd_candidates() {
 
 cmd_link() {
   [ $# -eq 1 ] || usage
-  local ws f d n s created=0; ws="$(resolve_ws "$1")"
+  local ws f d n s created=0 want; ws="$(resolve_ws "$1")"; want="$(pointer_names)"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     d="$(dirname "$f")"
-    for n in CLAUDE.md GEMINI.md; do
+    for n in $want; do
       s="$(link_state "$d" "$n")"
       case "$s" in
         symlink) ;;
@@ -247,20 +293,22 @@ cmd_lint() {
   local refs=() r
   [ "$ws" != "$ROOT" ] && [ -f "$ROOT/AGENTS.md" ] && refs+=("$ROOT/AGENTS.md")
   for r in "$ROOT"/.agents/rules/*.md; do [ -f "$r" ] && refs+=("$r"); done
-  local fails=0 nfiles=0 f d rf n s max lines line tok isext first up rp hit src
+  local fails=0 nfiles=0 f d rf n s max lines line tok isext first up rp hit src want known fe=()
+  want="$(pointer_names)"; known="$(known_pointer_names "$want")"
+  for n in $known; do fe+=(-o -name "$n"); done
   fail() { fails=$((fails+1)); echo "FAIL $1"; }
-  # Plain CLAUDE.md/GEMINI.md without an AGENTS.md: report, never fail (moving them is opt-in).
+  # A plain pointer file without an AGENTS.md: report, never fail (moving them is opt-in).
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     d="$(dirname "$f")"; [ -f "$d/AGENTS.md" ] || echo "WARN $(rel "$f" "$ws"): plain $(basename "$f") without AGENTS.md (drift, not fixed here)"
-  done < <(find_pruned "$ws" \( -name CLAUDE.md -o -name GEMINI.md \) | LC_ALL=C sort)
+  done < <(find_pruned "$ws" \( "${fe[@]:1}" \) | LC_ALL=C sort)
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     nfiles=$((nfiles+1)); d="$(dirname "$f")"; rf="$(rel "$f" "$ws")"
     max=$nmax; [ "$d" = "$ws" ] && max=$rmax
     lines="$(lines_of "$f")"
     [ "$lines" -le "$max" ] || fail "$rf: $lines lines > $max"
-    for n in CLAUDE.md GEMINI.md; do
+    for n in $want; do
       s="$(link_state "$d" "$n")"
       case "$s" in
         symlink) ;;
