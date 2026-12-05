@@ -43,8 +43,8 @@ Release procedure (harness maintainers):
 
 ### Upgrade Notes
 
-Nothing to run. The bundle sync copies `core/scripts/forge.sh`, `core/skills/intent-workflow/SKILL.md`.
-`core/root-AGENTS.md` is unchanged. Not verified: GitLab and Gitea prefill, and Bitbucket with several
+Nothing to run. The bundle sync copies `core/scripts/forge.sh` and `core/skills/intent-workflow/SKILL.md`.
+`core/root-AGENTS.md` is unchanged. Upgrade prompt: `changelogs/version-0.4.0-rc.55.md`. Not verified: GitLab and Gitea prefill, and Bitbucket with several
 commits. GitLab push options (`-o merge_request.create`) are a separate decision.
 
 ## [0.4.0-rc.54] - 2026-12-05
