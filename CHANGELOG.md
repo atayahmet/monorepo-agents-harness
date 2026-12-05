@@ -41,6 +41,7 @@ Release procedure (harness maintainers):
 ### Upgrade Notes
 
 - Nothing to run. The bundle sync copies `core/scripts/forge.sh`. `core/root-AGENTS.md` is unchanged.
+  Upgrade prompt: `changelogs/version-0.4.0-rc.54.md`.
 - A project that relied on a skill named only `*pr*`, `*pull*` or `*merge*` to hand off a forge write
   must now name the forge in the skill's directory name or in its `SKILL.md`.
 
