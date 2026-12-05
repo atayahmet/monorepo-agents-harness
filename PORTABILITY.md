@@ -167,8 +167,8 @@ test enforces the boundary.
 - **Intent capture can open its own PR on any agent.** `/monorepo-harness-intent --pr [--draft]` is the
   author's consent to branch, commit, push and open the pull request: the agent pushes
   `intent/<slug>` with `git push -u`, `core/scripts/forge.sh create` opens the PR (cli/rest; MCP/skill
-  forges hand off the whole request at exit 3, no mechanism prints paste-ready steps) and `pr:` is
-  recorded in a second commit. It is never a review decision. Drafts need a forge with a draft state;
+  forges hand off the whole request at exit 3, no mechanism prints a new-PR link plus the title and
+  description to copy) and `pr:` is recorded in a second commit. It is never a review decision. Drafts need a forge with a draft state;
   Bitbucket exits 3 and the agent asks before opening a normal PR.
 - **Intent approve/reject works from a PR link on any agent.**
   `/monorepo-harness-intent --approve <PR-url>...` records `status: approved` plus one `## Review`

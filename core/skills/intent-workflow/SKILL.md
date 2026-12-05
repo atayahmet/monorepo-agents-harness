@@ -121,8 +121,11 @@ reject or merge path. Steps 1–6 run as above (with the flag answering steps 3�
    - **Exit 0, `created PR <url>`** or **`already open`** → the url is the PR. Continue to step 4.
    - **Exit 3** → nothing was opened. Relay what it printed: for an MCP or skill forge it prints the
      whole request (title, head, base, body) — open the PR yourself with that server's own tool, then
-     continue to step 4 with the url it returns. With no mechanism it prints paste-ready steps: give
-     them to the developer. The branch stays pushed and the intent stays valid without `pr:`.
+     continue to step 4 with the url it returns. With no mechanism it prints paste-ready steps: a link to the forge's
+     new-PR page and the title and description as plain text. Give them to the developer; do not retype
+     them. On GitHub the link fills in the title and description. On Bitbucket, GitLab and Gitea it does
+     not, and the output says so. `--open` / `--copy` (on the developer's say-so) open the link and copy
+     the description. The branch stays pushed and the intent stays valid without `pr:`.
      `--draft` on a forge with no draft state (Bitbucket) also exits 3: ask whether to open a normal
      PR, and re-run without `--draft` only on a yes.
    - **Exit 1** → the forge refused or could not confirm. Report its message; do not retry blindly.
