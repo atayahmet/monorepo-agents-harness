@@ -413,8 +413,12 @@ review without the developer's choice. The reviews are report-only unless the de
   memory-gate when the verification plan is not `N/A`.
 - **A task needs its own checkout (a worktree)**: follow the root `AGENTS.md` gotcha "Worktrees go
   through the harness script". Create it with `bash <bundle>/core/scripts/worktree.sh create <slug>`
-  (the slug is the task's tracker key, else the task slug) and work in the path it prints. Pass
-  `--setup`, or run `setup <slug>`, only when the developer asks for it. Never run
+  (the slug is the task's tracker key, else the task slug). Pass `--setup`, or run `setup <slug>`,
+  only when the developer asks for it. Your session does not follow `create`: show the developer the
+  printed path and the command that moves the session there (`<bundle>/docs/worktrees.md`, "Move work
+  into the worktree"), run the task's stages only after the session is inside the worktree, and never
+  run the move yourself. In an unattended run, when no developer can move the session, stop after
+  `create`, hand off the path and the command, and run no stage from the main checkout. Never run
   `git worktree add` yourself, never use an agent tool's own worktree option, and never put a
   worktree inside the repository or in a temp directory. Run the spec, plan and build stages from a
   session inside the worktree: the stop gate blocks only for the checkout the session is in, and only

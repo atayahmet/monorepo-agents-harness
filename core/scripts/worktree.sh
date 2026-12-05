@@ -724,6 +724,12 @@ agent_note() {
     || note "$((n - 20)) more not shown. Every differing file: git -C $wt diff --name-only --no-renames --ignore-submodules=none ${from:0:12} HEAD"
 }
 
+# move_note <worktree> - say on stderr that the session does not follow `create`. Advice only: stdout and
+# the exit code are the caller's. The commands are in the docs, so no adapter text is repeated here.
+move_note() {
+  note "your session stays where it is: move it into $1 and run the task's stages there (commands: docs/worktrees.md, \"Move work into the worktree\")"
+}
+
 # finish <slug> <path> - print the path; exit 4 after a failed post-create step (the worktree stays).
 finish() {
   if [ "$POST_FAIL" = 1 ]; then
@@ -790,6 +796,7 @@ cmd_create() {
         note "run 'worktree.sh setup ${WT_PHYS[i]##*/}' to re-run the copy and setup steps there"
       fi
       agent_note "${WT_PHYS[i]}"
+      move_note "${WT_PHYS[i]}"
       printf '%s\n' "${WT_PHYS[i]}"
       return 0
     fi
@@ -915,6 +922,7 @@ cmd_create() {
   fi
   # 8. Last, so it stands after everything the setup script printed.
   agent_note "$p"
+  move_note "$p"
   finish "$slug" "$p"
 }
 

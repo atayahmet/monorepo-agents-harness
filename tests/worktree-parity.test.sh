@@ -97,7 +97,12 @@ for w in "Worktrees go through the harness script" "needs its own checkout" \
          "Never run \`git worktree add\` yourself" "an agent tool's own worktree option" \
          "inside the repository or in a temp directory" "that is their call" \
          ".agents/monorepo-agents-harness/docs/worktrees.md" \
-         "Pass \`--setup\`, or run \`setup <slug>\`, only when the developer asks for it"; do
+         "Pass \`--setup\`, or run \`setup <slug>\`, only when the developer asks for it" \
+         "show the developer the printed path and the command that moves the session there" \
+         "run the task's stages only after the session is inside the worktree" \
+         "never run the move yourself" \
+         "when no developer can move the session, stop after \`create\`" \
+         "run no stage from the main checkout"; do
   says "root AGENTS.md Gotcha 9: $w" "$g9" "$w"
 done
 edge="$(awk '/^## Edge cases/ {on=1; next} on && /^## / {exit} on {print}' \
@@ -105,7 +110,12 @@ edge="$(awk '/^## Edge cases/ {on=1; next} on && /^## / {exit} on {print}' \
 for w in "Worktrees go through the harness script" "needs its own checkout" "worktree.sh create <slug>" \
          "tracker key, else the task slug" "\`git worktree add\`" "an agent tool's own worktree option" \
          "inside the repository or in a temp directory" "docs/worktrees.md" \
-         "Pass \`--setup\`, or run \`setup <slug>\`, only when the developer asks for it"; do
+         "Pass \`--setup\`, or run \`setup <slug>\`, only when the developer asks for it" \
+         "show the developer the printed path and the command that moves the session there" \
+         "run the task's stages only after the session is inside the worktree" \
+         "never run the move yourself" \
+         "when no developer can move the session, stop after \`create\`" \
+         "run no stage from the main checkout"; do
   says "agent-workflow Edge cases: $w" "$edge" "$w"
 done
 # Review round 1: the AGENTS.md merge renumbers a consumer's gotchas (it drops the example item and

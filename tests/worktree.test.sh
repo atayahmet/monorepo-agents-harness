@@ -1593,5 +1593,22 @@ ENVX=(GIT_DIR="$R1P/.git"); wt "$S104" path x; ENVX=()
 is    "#104 review: path answers for the current folder's repository" \
       "$OUT" "$ROOTP/$(repo_id "$S104")/x"
 
+# Issue #108: an agent that runs the script alone must learn that its session has to move.
+echo "Issue #108 — create says the session must move into the worktree"
+S108="$TMP/r/move"; new_repo "$S108"
+wt "$S108" create m-one
+P108="$ROOTP/$(repo_id "$S108")/m-one"
+is    "#108 AC1: create exits 0" "$RC" 0
+is    "#108 AC4: stdout is the path alone" "$OUT" "$P108"
+says  "#108 AC1: stderr says the session stays where it is" "$ERR" "your session stays where it is"
+says  "#108 AC1: stderr says to move and run the stages there" "$ERR" "move it into $P108 and run the task's stages there"
+says  "#108 AC1: stderr points to the docs" "$ERR" "docs/worktrees.md"
+saysn "#108 AC1: the note names no bundle path" "$ERR" "monorepo-agents-harness/docs"
+is    "#108 AC1: the note is one line" "$(printf '%s\n' "$ERR" | grep -c 'your session stays where it is')" 1
+wt "$S108" create m-one
+is    "#108 AC1: a re-run exits 0" "$RC" 0
+is    "#108 AC4: a re-run prints the path alone" "$OUT" "$P108"
+says  "#108 AC1: a re-run says it too" "$ERR" "your session stays where it is"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
