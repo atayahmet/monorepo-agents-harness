@@ -17,6 +17,8 @@ must be installed before any adapter.
 bash .agents/monorepo-agents-harness/core/scripts/install-adapter.sh claude-code
 ```
 
+`install-harness.sh --adapter claude-code` runs this for you, with one combined `Needs you:` list and the audit.
+
 That executes every row of [`manifest.txt`](manifest.txt) — the single source of truth for what this
 adapter installs. Adding a file to this adapter means adding a manifest row, never a step here.
 Re-running is safe and idempotent.

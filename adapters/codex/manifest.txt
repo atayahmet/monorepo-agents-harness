@@ -8,6 +8,8 @@
 #   link  <p> <b>    <root>/<p> -> symlink into .agents/monorepo-agents-harness/<b> (audited)
 #   merge <p>        absent -> copy; present -> write <p>.harness-proposed, never touch the original
 #   tmpl  <p>        like merge, with {{PROJECT_NAME}}/{{MONOREPO_FRAMEWORK}} resolved first
+#   pointer <name>   add <name> to .agents/pointers.txt, the pointer files agents-tree.sh links next to each AGENTS.md
+#                    (config row: skipped in --refresh; audited only when pointers.txt exists)
 #   retire <p> <sha256>...  a file an earlier version shipped: moved to the trash only if its sha256
 #                    is listed (unedited); an edited copy stays and is reported (audited: must be gone)
 

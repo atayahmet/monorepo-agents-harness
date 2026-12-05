@@ -123,6 +123,13 @@ check_adapter_entrypoints() {
           add_gap "retired entrypoint still present ($agent): $path"
         fi
         ;;
+      pointer)
+        # A project that has no .agents/pointers.txt gets CLAUDE.md by default, so only a list that
+        # exists and leaves the adapter's pointer out is a gap (the adapter's agent would not see it).
+        if [ -f "$ROOT/.agents/pointers.txt" ] && ! grep -qxF -- "$path" "$ROOT/.agents/pointers.txt"; then
+          add_gap "pointer missing ($agent): .agents/pointers.txt does not list $path — add a line '$path' (agents-tree.sh would not link it)"
+        fi
+        ;;
       *) add_gap "adapter ($agent): unknown manifest verb '$verb'" ;;
     esac
   done < <(harness_manifest_rows "$manifest")
@@ -179,6 +186,8 @@ check_workspace_scaffold() {
     for f in session-log.md lessons.md todo.md artifacts/AGENTS.md artifacts/index.md intents/AGENTS.md; do
       [ -e "$dest/$f" ] || add_gap "workspace scaffold missing: ${dest#"$ROOT"/}/$f"
     done
+    # The workspace's own AGENTS.md (a seed at install, issue #115). The repo-root workspace has the root file.
+    [ -e "$ws/AGENTS.md" ] || add_gap "workspace scaffold missing: ${ws#"$ROOT"/}/AGENTS.md (run core/scripts/scaffold-workspace-agents.sh)"
   done < <(bash "$DETECT_SCRIPT" --workspace-dirs 2>/dev/null || true)
   # What the detector says on stderr: a line of .agents/workspaces.txt it could not use.
   while IFS= read -r line; do

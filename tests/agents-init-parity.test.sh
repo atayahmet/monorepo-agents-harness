@@ -70,5 +70,27 @@ for a in claude-code opencode codex; do
   says "$a README documents the command" "$(cat "$REPO/adapters/$a/README.md")" "/monorepo-harness-init"
 done
 
+# Issue #115: the pointer files are one list, the install seeds the workspace AGENTS.md, one command installs an adapter.
+for f in "$CLAUDE" "$OPENCODE" "$CODEX" "$SKILL"; do
+  says "pointers.txt named: ${f#"$REPO"/}" "$(cat "$f")" ".agents/pointers.txt"
+done
+says "skill: GEMINI.md only when listed" "$(cat "$SKILL")" "when the project uses Gemini"
+for w in "A seed is not the developer's file" "workspace-AGENTS.md seed" "never create a pointer the project did not list"; do
+  says "skill says: $w" "$(cat "$SKILL")" "$w"
+done
+saysn_() { case "$2" in *"$3"*) bad "$1" "did not expect '$3'" ;; *) ok "$1" ;; esac; }
+for f in "$CLAUDE" "$OPENCODE" "$CODEX"; do
+  saysn_ "entry point no longer fixes CLAUDE.md + GEMINI.md: ${f#"$REPO"/}" "$(cat "$f")" "plus \`CLAUDE.md\`/\`GEMINI.md\` symlinks"
+done
+says "claude manifest has the pointer row" "$(cat "$REPO/adapters/claude-code/manifest.txt")" "pointer CLAUDE.md"
+[ -f "$REPO/core/workspace-agents-template/AGENTS.md" ] && ok "the workspace AGENTS.md seed template exists" || bad "the workspace AGENTS.md seed template exists" "missing"
+says "seed template carries the marker" "$(head -1 "$REPO/core/workspace-agents-template/AGENTS.md")" "workspace-AGENTS.md seed"
+for f in INSTALL.md README.md adapters/claude-code/INSTALL.md adapters/opencode/INSTALL.md adapters/codex/INSTALL.md; do
+  says "$f names --adapter" "$(cat "$REPO/$f")" "--adapter"
+done
+says "INSTALL.md names pointers.txt" "$(cat "$REPO/INSTALL.md")" ".agents/pointers.txt"
+says "adapters/AGENTS.md documents the pointer verb" "$(cat "$REPO/adapters/AGENTS.md")" "pointer <name>"
+says "PORTABILITY documents pointers.txt" "$(cat "$REPO/PORTABILITY.md")" ".agents/pointers.txt"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

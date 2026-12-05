@@ -1,6 +1,6 @@
 # Agent Harness — Install Guide
 
-Two commands install the harness into any monorepo. Every file-level step runs from a manifest-driven script
+One command installs the harness into any monorepo. Every file-level step runs from a manifest-driven script
 (`core/install-manifest.txt`, `adapters/<agent>/manifest.txt`); nothing depends on prose. What the harness *is*: [`README.md`](README.md).
 
 ## 1. Prerequisites
@@ -14,26 +14,25 @@ From your repo root:
 
 ```bash
 git clone --depth 1 https://github.com/atayahmet/monorepo-agents-harness .agents/.harness-install
-bash .agents/.harness-install/core/scripts/install-harness.sh
+bash .agents/.harness-install/core/scripts/install-harness.sh --adapter claude-code   # or codex, opencode
 ```
 
 That copies every manifest row into `.agents/monorepo-agents-harness/` and verifies each one landed,
-writes your root `AGENTS.md` and `REVIEW.md` (unless they exist), seeds a starter rule plus the
-per-workspace `.agents/` state and the repo-root `knowledge/` base, merges the derived-cache lines
-into your root `.gitignore`, wires `memory-gate.sh` as pre-commit if that slot is free, then moves away.
-Useful flags: `--project-name <name>`, `--no-git-hook`, `--from <dir>` (install from a bundle already
-on disk), `--sync-only` (bundle files only — the mode updates use).
+writes your root `AGENTS.md` and `REVIEW.md` (unless they exist), seeds a starter rule, the per-workspace
+`.agents/` state, a short `AGENTS.md` plus pointer file in each workspace that has none, and the
+`knowledge/` base, merges the derived-cache lines into `.gitignore`, wires `memory-gate.sh` as pre-commit
+if that slot is free, installs the adapter (§3), runs the audit (§5), then moves away.
+Flags: `--adapter <agent>` (repeatable), `--project-name <name>`, `--no-git-hook`, `--from <dir>` (a bundle
+on disk), `--sync-only` (bundle files only — what updates use). `.agents/pointers.txt` lists the pointer
+files next to each `AGENTS.md`, one per line; without it, `CLAUDE.md` only (add `GEMINI.md` for Gemini).
 
 Re-running it is safe. **Nothing is ever deleted** — anything replaced is moved to
 `.agents/.harness-trash/<timestamp>_<pid>/`; purge it with `core/scripts/cleanup-harness-trash.sh`.
 
 ## 3. Phase 2 — your agent's adapter
 
-Once per agent you use:
-
-```bash
-bash .agents/monorepo-agents-harness/core/scripts/install-adapter.sh claude-code   # or codex, opencode
-```
+`--adapter` runs it for you. To add an agent later, run
+`bash .agents/monorepo-agents-harness/core/scripts/install-adapter.sh <claude-code|codex|opencode>`.
 
 | Agent | Adapter notes |
 |---|---|
@@ -48,7 +47,7 @@ is written beside it as `<file>.harness-proposed` for you to merge.
 
 ## 4. What still needs a human
 
-Both scripts end with a `Needs you:` list. Five things can appear there (the fifth: no workspace found, see Prerequisites):
+The install ends with a `Needs you:` list. Five things can appear there (the fifth: no workspace found, see Prerequisites):
 
 1. **`{{PROJECT_GOTCHAS}}` in `AGENTS.md`** — your own rules. Fill in or delete the example item.
 2. **`{{PROJECT_REVIEW_POLICY}}` in `REVIEW.md`** — your review thresholds. Fill in or delete.
@@ -62,9 +61,8 @@ Both scripts end with a `Needs you:` list. Five things can appear there (the fif
 bash .agents/monorepo-agents-harness/core/scripts/audit-install.sh          # add --json for machine output
 ```
 
-Compares your project against the installed manifests: every bundle row, every adapter entry point,
-your `AGENTS.md` provenance marker, and every workspace's scaffold seeds. Exit 0 means complete;
-anything else names the exact paths. Then commit.
+Compares your project against the installed manifests: bundle rows, adapter entry points, your `AGENTS.md`
+marker, every workspace's seeds. Exit 0 means complete; anything else names the exact paths. Then commit.
 
 To prove the hard gate is live, add a throwaway `apps/<n>/.agents/artifacts/task_<date>_smoke/` with
 a `1_spec.md` and run `memory-gate.sh`: exit 0 (also with `2_plan.md` — nothing is owed before the

@@ -15,19 +15,16 @@ A portable **intent → spec → plan → build → memory → verify** workflow
 
 ## Quickstart
 
-Two commands from your monorepo root (idempotent, non-destructive):
+One command from your monorepo root (idempotent, non-destructive). It installs the core, your agent's
+adapter and a seeded `AGENTS.md` per workspace, then runs the audit:
 
 ```bash
-# 1. core (agent-neutral)
 git clone --depth 1 https://github.com/atayahmet/monorepo-agents-harness .agents/.harness-install
-bash .agents/.harness-install/core/scripts/install-harness.sh
-
-# 2. your agent's adapter
-bash .agents/monorepo-agents-harness/core/scripts/install-adapter.sh claude-code   # or codex, opencode
-
-# 3. verify
-bash .agents/monorepo-agents-harness/core/scripts/audit-install.sh
+bash .agents/.harness-install/core/scripts/install-harness.sh --adapter claude-code   # or codex, opencode
 ```
+
+`.agents/pointers.txt` lists the pointer files next to each `AGENTS.md` (default `CLAUDE.md`; add `GEMINI.md`
+if you use Gemini). Without `--adapter`, the core installs alone; add an agent later with `install-adapter.sh`.
 
 Details: [INSTALL.md](INSTALL.md) · Adapters: [claude-code](adapters/claude-code/INSTALL.md) · [opencode](adapters/opencode/INSTALL.md) · [codex](adapters/codex/INSTALL.md) · [PORTABILITY.md](PORTABILITY.md)
 
@@ -44,15 +41,11 @@ Install the monorepo-agents-harness into this repository.
 
      git clone --depth 1 https://github.com/atayahmet/monorepo-agents-harness \
        .agents/.harness-install
-     bash .agents/.harness-install/core/scripts/install-harness.sh
+     bash .agents/.harness-install/core/scripts/install-harness.sh --adapter <claude-code|codex|opencode>
 
-2. Then install the adapter for the agent you are:
+   Use the adapter for the agent you are. The script installs it and then runs the audit.
 
-     bash .agents/monorepo-agents-harness/core/scripts/install-adapter.sh <claude-code|codex|opencode>
-
-3. Then verify and show me the result:
-
-     bash .agents/monorepo-agents-harness/core/scripts/audit-install.sh
+2. Show me the result: its "Needs you:" list and the audit line.
 
 Rules while you do this:
 - Never overwrite a config file I already have. If a script writes a
@@ -61,7 +54,7 @@ Rules while you do this:
   (core/skills/agents-md-merge/SKILL.md) needs to run, and ask me before running it.
 - If any script exits non-zero, stop and show me its output verbatim. Do not improvise
   a fix or hand-copy the missing files.
-- Report the "Needs you:" list from both scripts, and the audit result, before doing
+- Report the "Needs you:" list and the audit result before doing
   anything else. Do not commit without asking me.
 ```
 
@@ -82,7 +75,7 @@ Rules while you do this:
 | `/monorepo-harness-changeset <plan.md>` | Draft changeset | `.changeset/*.md` | [changeset-workflow](core/skills/changeset-workflow/SKILL.md) |
 | `/monorepo-harness-kb-index` | Query knowledge base | Ranked results | [knowledge-base](core/skills/knowledge-base/SKILL.md) |
 | `/monorepo-harness-team` | Set up the team registry (`.agents/team.yml`) | People, IDs, assignee routing | [team-registry](core/skills/team-registry/SKILL.md) |
-| `/monorepo-harness-init` | Document one workspace for agents (`<ws> [--audit]`) | Nested `AGENTS.md` tree + `CLAUDE.md`/`GEMINI.md` symlinks, lint | [agents-init](core/skills/agents-init/SKILL.md) |
+| `/monorepo-harness-init` | Document one workspace for agents (`<ws> [--audit]`) | Nested `AGENTS.md` tree + pointer symlinks (`.agents/pointers.txt`), lint | [agents-init](core/skills/agents-init/SKILL.md) |
 | `/monorepo-harness-worktree` | Work on a branch in its own checkout (`create <slug> [--setup]`, `setup`, `list`, `remove`, `prune`) | Worktree under `~/.harness-worktrees/<repo-id>/`, the same for every adapter | [docs/worktrees.md](docs/worktrees.md) |
 | `/monorepo-self-improve` | Harvest learnings | Rules/skills/proposals | [self-improvement-workflow](core/skills/self-improvement-workflow/SKILL.md) |
 

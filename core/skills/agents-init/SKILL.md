@@ -1,6 +1,6 @@
 ---
 name: agents-init
-description: Build or audit the nested AGENTS.md tree for one workspace (not the harness install) - survey the repo's existing instruction files, rank candidate directories, show a directory map and wait for approval, then write a short workspace-root AGENTS.md that routes to nested files near the code, add CLAUDE.md/GEMINI.md symlinks, and lint the result. Use when the user types /monorepo-harness-init, asks to document a workspace for agents, to add AGENTS.md files across a workspace, or to check a workspace's AGENTS.md files for drift (--audit).
+description: Build or audit the nested AGENTS.md tree for one workspace (not the harness install) - survey the repo's existing instruction files, rank candidate directories, show a directory map and wait for approval, then write a short workspace-root AGENTS.md that routes to nested files near the code, add the pointer symlinks (CLAUDE.md by default), and lint the result. Use when the user types /monorepo-harness-init, asks to document a workspace for agents, to add AGENTS.md files across a workspace, or to check a workspace's AGENTS.md files for drift (--audit).
 ---
 
 # Workspace AGENTS.md Tree
@@ -10,9 +10,15 @@ candidates, link, lint). Call it as
 `bash .agents/monorepo-agents-harness/core/scripts/agents-tree.sh <subcommand>`; its header documents
 every option and exit code.
 
-**Canonical form (fixed by the harness, never guessed):** `AGENTS.md` is the file; `CLAUDE.md` and
-`GEMINI.md` next to it are symlinks to it (`PORTABILITY.md`). A plain nested `CLAUDE.md` is **drift**:
-report it, never copy its shape.
+**Canonical form (fixed by the harness, never guessed):** `AGENTS.md` is the file; the pointer files next
+to it are symlinks to it (`PORTABILITY.md`). The pointers are the names in `.agents/pointers.txt`, one per
+line; without that file, `CLAUDE.md` only. Add `GEMINI.md` there when the project uses Gemini — never
+create it otherwise. A plain nested `CLAUDE.md` is **drift**: report it, never copy its shape.
+
+**A seed is not the developer's file.** The install writes a short workspace-root `AGENTS.md` from facts a
+script can read (name, `package.json` scripts, link to the root file); its first line says
+`monorepo-agents-harness: workspace-AGENTS.md seed`. This skill replaces a seed through the same shown
+diff, and drops that line from the file it writes.
 
 **The approved map is the plan.** A run creates no task directory and no spec/plan/build stages. The
 developer's explicit yes to the map in Step 3 is the approval. A developer who wants the full workflow
@@ -38,7 +44,7 @@ starts it with `/monorepo-harness-spec`.
 ### Step 1 — Survey the convention
 Run `agents-tree.sh survey`. From it, write a short convention summary for the developer:
 - common `##` sections across existing `AGENTS.md` files, their typical size and depth;
-- drift: plain `CLAUDE.md`/`GEMINI.md` without `AGENTS.md`, missing or wrong symlinks.
+- drift: plain `CLAUDE.md`/`GEMINI.md` without `AGENTS.md`, missing or wrong symlinks for the listed pointers.
 
 Drift is reported only. Moving plain `CLAUDE.md` files to `AGENTS.md` plus symlinks is a separate,
 opt-in step and out of scope here. With `--audit`, also run `agents-tree.sh survey --workspace <ws>`
@@ -71,16 +77,18 @@ explicitly says yes.** They can add, drop or merge entries; show the revised map
 - Say only what an agent cannot see quickly in the code. No empty or placeholder files.
 - Rules that already live in the root `AGENTS.md` or `.agents/rules/*.md` get a one-line link, never
   a copy.
-- An **existing** `AGENTS.md` is never overwritten: show the diff and apply it only after a yes.
+- An **existing** `AGENTS.md` is never overwritten: show the diff and apply it only after a yes. A file that
+  still carries the seed line is the install's seed: say so, and keep the seed's commands table unless the
+  code shows it is wrong.
 - Write every file in English.
 
 ### Step 5 — Link
-Run `agents-tree.sh link <ws>`. It adds `CLAUDE.md` and `GEMINI.md` symlinks next to every
-`AGENTS.md` and leaves any plain file alone (report what it printed with `!`).
+Run `agents-tree.sh link <ws>`. It adds a symlink for each pointer in `.agents/pointers.txt` (default
+`CLAUDE.md`) next to every `AGENTS.md` and leaves any plain file alone (report what it printed with `!`).
 
 ### Step 6 — Lint
 Run `agents-tree.sh lint <ws>` (`--root-max` / `--nested-max` override the 80 / 150 budgets). It
-fails on an over-budget file, a missing or wrong symlink, a broken path reference, a nested file its
+fails on an over-budget file, a missing or wrong symlink for a listed pointer, a broken path reference, a nested file its
 parent does not route to, and a block copied from the root `AGENTS.md` or `.agents/rules/*.md`.
 Fix each `FAIL` and re-run until it exits 0. A path that only looks like one can carry
 `agents-tree:ignore` on its line. With `--audit`, report the failures and the survey drift, and fix
@@ -92,7 +100,7 @@ files as the project's root `AGENTS.md` requires.
 
 ## Hard nevers
 - Never write a file before the developer approves the map.
-- Never overwrite an existing `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` silently.
+- Never overwrite an existing `AGENTS.md` or pointer file silently, and never create a pointer the project did not list.
 - Never copy rules from the root `AGENTS.md` or `.agents/rules/*.md`; link them.
 - Never write a placeholder file, and never write anything during `--audit`.
 - Never change the root `AGENTS.md` here (that is `agents-md-merge`).

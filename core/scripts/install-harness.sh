@@ -11,9 +11,12 @@
 #   git clone --depth 1 https://github.com/atayahmet/monorepo-agents-harness .agents/.harness-install
 #   bash .agents/.harness-install/core/scripts/install-harness.sh
 #
-#   install-harness.sh [--from <dir>] [--project-name <name>] [--no-git-hook] [--sync-only]
+#   install-harness.sh [--from <dir>] [--project-name <name>] [--adapter <agent>]... [--no-git-hook] [--sync-only]
 #
 #   --from <dir>        bundle source to install from (default: this script's own bundle root)
+#   --adapter <agent>   also run install-adapter.sh <claude-code|codex|opencode> after the core install
+#                       (repeatable). One combined "Needs you:" list, then audit-install.sh; any step that
+#                       fails exits 1. An unknown name exits 2 before anything is installed.
 #   --project-name <n>  value for {{PROJECT_NAME}} (default: package.json .name, else repo dir name)
 #   --no-git-hook       do not wire core/scripts/memory-gate.sh as .git/hooks/pre-commit
 #   --sync-only         sync the bundle files only; skip AGENTS.md, workspace scaffolding, project
@@ -30,14 +33,17 @@ SRC="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
 PROJECT_NAME=""
 WIRE_GIT_HOOK=1
 SYNC_ONLY=0
+ADAPTERS=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --from)         SRC="${2:-}"; shift 2 ;;
     --project-name) PROJECT_NAME="${2:-}"; shift 2 ;;
+    --adapter)      [ -n "${2:-}" ] || { echo "install-harness: --adapter needs a name (claude-code, codex or opencode)" >&2; exit 2; }
+                    ADAPTERS+=("$2"); shift 2 ;;
     --no-git-hook)  WIRE_GIT_HOOK=0; shift ;;
     --sync-only)    SYNC_ONLY=1; shift ;;
-    -h|--help)      sed -n '3,23p' "$0"; exit 0 ;;
+    -h|--help)      sed -n '3,26p' "$0"; exit 0 ;;
     *) echo "install-harness: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -59,6 +65,16 @@ if [ -d "$DEST" ]; then
       exit 2 ;;
   esac
 fi
+
+# Every --adapter name must be an adapter of the source bundle, checked before anything is written.
+for a in ${ADAPTERS[@]+"${ADAPTERS[@]}"}; do
+  case "$a" in ''|*[!a-z0-9-]*) a_ok=0 ;; *) [ -f "$SRC/adapters/$a/manifest.txt" ] && a_ok=1 || a_ok=0 ;; esac
+  if [ "$a_ok" -ne 1 ]; then
+    echo "install-harness: unknown adapter: $a (one of: $(ls "$SRC/adapters" 2>/dev/null | grep -v '\.md$' | tr '\n' ' '))" >&2
+    exit 2
+  fi
+done
+[ "$SYNC_ONLY" -eq 0 ] || [ "${#ADAPTERS[@]}" -eq 0 ] || { echo "install-harness: --adapter does not combine with --sync-only (an update refreshes adapters with install-adapter.sh --refresh)" >&2; exit 2; }
 
 TRASH=""
 followups=()
@@ -201,10 +217,38 @@ case "$SRC" in
     mv "$SRC" "$TRASH/harness-install-clone" && echo "  - moved the install clone to trash" ;;
 esac
 
+# --- 6b. Adapters (--adapter) ----------------------------------------------------------------
+# The same script a separate run would use, from the bundle that was just installed. Its follow-ups
+# join this script's one list. The first adapter that does not land stops the run: nothing is improvised.
+if [ "${#ADAPTERS[@]}" -gt 0 ]; then
+  FU_FILE="$(mktemp "${TMPDIR:-/tmp}/harness-followups.XXXXXX")" || FU_FILE=""
+  for a in "${ADAPTERS[@]}"; do
+    echo
+    echo "install-harness: adapter $a"
+    if [ -z "$FU_FILE" ] || ! bash "$DEST/core/scripts/install-adapter.sh" "$a" --project-name "$PROJECT_NAME" --followups-file "$FU_FILE"; then
+      fail "adapter $a did not install"
+      break
+    fi
+  done
+  if [ -n "$FU_FILE" ]; then
+    while IFS= read -r line; do [ -z "$line" ] || note "$line"; done < "$FU_FILE"
+    rm -f "$FU_FILE"
+  fi
+  if [ "$problems" -eq 0 ]; then
+    echo
+    echo "install-harness: audit"
+    bash "$DEST/core/scripts/audit-install.sh" || fail "audit-install found gaps (listed above)"
+  fi
+fi
+
 # --- 7. Report ------------------------------------------------------------------------------
 echo
 echo "install-harness: core installed (v${VERSION:-unknown})."
-echo "install-harness: next -> bash .agents/monorepo-agents-harness/core/scripts/install-adapter.sh <claude-code|codex|opencode>"
+if [ "${#ADAPTERS[@]}" -gt 0 ]; then
+  echo "install-harness: adapters: ${ADAPTERS[*]}"
+else
+  echo "install-harness: next -> bash .agents/monorepo-agents-harness/core/scripts/install-adapter.sh <claude-code|codex|opencode>"
+fi
 if [ "${#followups[@]}" -gt 0 ]; then
   echo
   echo "Needs you:"
