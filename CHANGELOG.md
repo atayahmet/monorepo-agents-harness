@@ -17,6 +17,34 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.53] - 2026-12-05
+
+### Changed
+
+- **`/monorepo-harness-intent-dispatch` lists the consumers of a changed contract before it proposes
+  phases** (issue #111). The secondary workspaces no longer come from the intent's wording alone: an
+  intent about a backend response, whose Problem is written from a user's point of view, used to be
+  split into backend-only phases, and the client phase appeared only after the developer asked. Step 3
+  now lists every workspace that consumes what the intent touches (the workspace list,
+  `.harness-map.json`, or a grep of the contract's name) and records one decision per consumer: a
+  phase, or "no change" with a reason. A consumer with neither is a question for the developer.
+- **Open questions that change the number, order or workspace of the phases are asked before any issue
+  exists** (step 5), with a recommendation first. They are no longer copied into issue bodies as open
+  questions. Questions that leave the tree alone may still stay in a body.
+- The change is in `core/skills/intent-workflow/SKILL.md` and the three dispatch entry points. No
+  project-specific workspace name is added; the harness stays generic. `core/root-AGENTS.md` is
+  unchanged.
+
+### Added
+
+- `tests/dispatch-consumers-parity.test.sh` checks that the skill and the three entry points carry
+  the same rules (repo-local, never installed).
+
+### Upgrade Notes
+
+- Nothing to run or merge: the bundle sync and the adapter refresh copy the changed files.
+- An intent dispatched before this release keeps the phases it already filed; nothing is re-split.
+
 ## [0.4.0-rc.52] - 2026-11-28
 
 ### Changed

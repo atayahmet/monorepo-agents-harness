@@ -22,7 +22,13 @@ Follow the shared instructions in
 2. If the intent has a `pr:` field, push the commit carrying its `## Review` section to that PR's
    branch (`git push <remote> <sha>:<branch>`) and report the remote ref. No `pr:` field → skip.
 3. Confirm the workspace scope (primary + secondary) and propose 3-5 phases — a phase is worth its
-   own review. Ask **"Start these N phases?"** and write nothing before an explicit yes.
+   own review. **Do not take the secondary workspaces from the intent's wording alone:** before
+   proposing phases, list every workspace that consumes what the intent touches (the workspace list,
+   `.harness-map.json`, or a grep of the contract's name) and record one decision per consumer — a
+   phase, or "no change" with a reason. A consumer with neither is a question for the developer. Also
+   ask, **before any issue exists**, every open question that would change the number, order or
+   workspace of the phases; never copy one into an issue body. Ask **"Start these N phases?"** and
+   write nothing before an explicit yes.
    **At 2 or more phases, ask about the epic in the same breath:** add an **Epic** row to the table
    (title + tracker) and ask **"Start these N phases under an epic?"** (`yes` / `no epic` / `edit` /
    `fewer`). At **1 phase** there is no epic, no row and no extra question — never invent a second
