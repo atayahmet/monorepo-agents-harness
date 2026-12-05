@@ -17,6 +17,34 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.54] - 2026-12-05
+
+### Fixed
+
+- **`forge.sh` builds pull-request URLs from the web host, not the SSH endpoint** (issue #113). A
+  Bitbucket remote such as `git@ssh.bitbucket.org:o/n.git` made the paste-ready URL
+  `https://ssh.bitbucket.org/o/n/pull-requests/new?...`, which opens no page. The SSH-only endpoints of
+  the hosted forges (`ssh.bitbucket.org`, `altssh.bitbucket.org`, `ssh.github.com`,
+  `altssh.gitlab.com`) now map to `bitbucket.org`, `github.com` and `gitlab.com`. Any other host,
+  including a self-hosted `ssh.*` one, is used as written.
+- **`forge.sh` no longer mistakes the harness's own skills for a project's procedure** (issue #113).
+  `find_project_skill` matched any skill whose name contains `pr`, `pull` or `merge`, so
+  `self-improvement-workflow` made `probe` report `agent-only mechanism=skill` and made `create` tell
+  the agent to follow a procedure that did not exist and not to use a generic command. A project skill
+  now matches only when its directory name or `SKILL.md` names the forge, and a skill that resolves
+  into the harness bundle is skipped.
+
+### Added
+
+- `tests/forge-host-skill.test.sh` (repo-local; not installed) covers both fixes.
+
+### Upgrade Notes
+
+- Nothing to run. The bundle sync copies `core/scripts/forge.sh`. `core/root-AGENTS.md` is unchanged.
+  Upgrade prompt: `changelogs/version-0.4.0-rc.54.md`.
+- A project that relied on a skill named only `*pr*`, `*pull*` or `*merge*` to hand off a forge write
+  must now name the forge in the skill's directory name or in its `SKILL.md`.
+
 ## [0.4.0-rc.53] - 2026-12-05
 
 ### Changed

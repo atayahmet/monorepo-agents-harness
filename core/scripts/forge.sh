@@ -133,6 +133,19 @@ remote_host() {
     | sed -e 's#^.*@##' -e 's#:[0-9]*$##'
 }
 
+# web_host <host> - the host a person opens in a browser. A hosted forge's SSH endpoint is not it:
+# ssh.bitbucket.org, ssh.github.com and the altssh.* ports-443 endpoints serve git and nothing else, so
+# a pull-request URL built from them opens no page. An explicit list rather than "strip ssh.": a
+# self-hosted ssh.git.corp.example may be the real web host, and a guess there breaks a working URL.
+web_host() {
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    ssh.bitbucket.org|altssh.bitbucket.org) printf 'bitbucket.org' ;;
+    ssh.github.com)                         printf 'github.com' ;;
+    altssh.gitlab.com)                      printf 'gitlab.com' ;;
+    *)                                      printf '%s' "$1" ;;
+  esac
+}
+
 # strip_git <slug> - 'o/n.git' and 'o/n/' are the same repository.
 strip_git() { printf '%s' "$1" | sed -e 's#\.git$##' -e 's#/*$##'; }
 
@@ -309,7 +322,7 @@ resolve_forge() {
     PLATFORM="unknown"; SOURCE="none"
   fi
 
-  HOST="$host"
+  HOST="$(web_host "$host")"
   if [ -n "$repo_override" ] && [ -n "$host" ] && [ -z "$FORGE_OVERRIDE" ] && [ -z "${HARNESS_FORGE:-}" ]; then
     override_platform="$(platform_for_host "$host")"
     [ "$override_platform" = "unknown" ] || { PLATFORM="$override_platform"; SOURCE="argument"; }
@@ -412,17 +425,34 @@ find_mcp_server() {
 # find_project_skill <platform> - print the path of a project-defined skill that documents this
 # forge. It is a handoff, and it outranks a generic command: the project's own procedure wins, and a
 # conflict is reported rather than silently resolved.
+# A skill documents this forge when its directory name or its SKILL.md names the platform. A name
+# that merely looks like a pull-request skill ("*pr*" matches im-pr-ovement) says nothing about the
+# forge, and the harness's own skills - symlinked into .claude/skills and .agents/skills by the
+# adapters - are never the project's procedure, so a path that resolves into the bundle is skipped.
 find_project_skill() {
-  local want="$1" r d p
+  local want words r d p phys
+  want="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$want" in
+    github|gitlab|bitbucket) words="$want" ;;
+    gitea)                   words="gitea|codeberg" ;;
+    *)                       return 1 ;;
+  esac
   r="$(root)"
   for d in "$r/.claude/skills" "$r/.agents/skills" "$r/.opencode/skill" "$r/.opencode/skills" \
            "$r/.codex/skills" "$r/skills"; do
     [ -d "$d" ] || continue
     for p in "$d"/*; do
-      [ -e "$p" ] || continue
-      case "$(basename "$p")" in
-        *"$want"*|*pr*|*pull*|*merge*) printf '%s\n' "$p"; return 0 ;;
-      esac
+      [ -d "$p" ] || continue
+      phys="$(cd -P "$p" 2>/dev/null && pwd -P)" || continue
+      case "$phys" in */monorepo-agents-harness/*) continue ;; esac
+      # This repository ships the bundle itself: its skills live in core/skills.
+      if [ -f "$r/core/install-manifest.txt" ]; then
+        case "$phys" in "$(cd -P "$r" && pwd -P)"/core/skills/*) continue ;; esac
+      fi
+      if printf '%s' "$(basename "$p")" | tr '[:upper:]' '[:lower:]' | grep -Eq "$words" \
+         || { [ -f "$p/SKILL.md" ] && grep -Eiq "$words" "$p/SKILL.md"; }; then
+        printf '%s\n' "$p"; return 0
+      fi
     done
   done
   return 1
