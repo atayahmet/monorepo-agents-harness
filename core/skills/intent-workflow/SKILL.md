@@ -349,6 +349,18 @@ parent link are in ADR
 3. **Settle the workspace scope.** Derive the **primary** workspace the way `agent-workflow` does
    (`apps/<name>` or `packages/<name>`), list any **secondary** workspaces the intent touches, and
    ask the user to confirm — present your recommendation first. Write nothing before they answer.
+   - **Do not take the secondary workspaces from the intent's wording alone.** An intent that changes
+     a contract (an API response, an event, a shared type, a schema, a config shape) usually has
+     consumers its text never names — especially when its Problem is written from a user's point of
+     view ("a user cannot see X") and its Proposed outcome from a producer's. **Before proposing
+     phases**, list every workspace that consumes what the intent touches. Find them with the
+     workspace list, `.harness-map.json`, the workspaces' own `AGENTS.md`, or a grep of the contract's
+     name across the repo — read-only, and say which you used.
+   - **Record one decision per consumer: a phase, or "no change" with a reason** ("reads the field
+     but ignores unknown ones"; "ships in a later release, tracked in #N"). A consumer with neither is
+     an unanswered question, not a "no" — ask the developer in this step. Show the decisions next to
+     the workspace scope so a missing client phase is visible *before* the table in step 5, not after
+     the developer has to ask for it.
 4. **Split into phases: 3 to 5.** Each phase needs a title, its workspace, a 2-4 sentence scope, a
    verification command, and its issue title + body. **A phase is worth its own review.** If it is one
    edit, one file, or something no reviewer would look at separately, it is not a phase — fold it into
@@ -359,6 +371,14 @@ parent link are in ADR
    team registry) **assignee** — and ask
    **"Start these N phases?"** (yes / edit / fewer). A "fewer" answer means re-split and ask again.
    No issue exists before an explicit yes in the current turn.
+   - **Open questions that change the issue tree are asked here, before any issue exists.** If the
+     intent (its Open questions, or anything you found in step 3) leaves undecided something that
+     would change the **number, order or workspace** of the phases — "does a client show this in the
+     same release?", "is this one change or two?", "which workspace owns it?" — ask it in this step,
+     with your recommendation first, and fold the answer into the table. **Never copy such a question
+     into an issue body** and file anyway: an issue that opens with the question its own split depends
+     on was filed too early. Questions that do **not** change the tree (naming, wording, an
+     implementation detail a phase will settle) may stay in the issue body.
    - **Two or more phases means one parent issue, so ask about it in the same breath.** At **N ≥ 2**
      the table grows an **Epic** row (its title and the tracker it will live on), and the question
      becomes **"Start these N phases under an epic?"** (`yes` / `no epic` / `edit` / `fewer`). The
@@ -549,7 +569,7 @@ child linked to a parent the developer did not name in this turn** (whether that
 a nominated existing issue), **no issue key in a `## Dispatch` block that the script did not print**,
 **no automatic duplicate matching** (show the candidates, let the developer decide — never skip, merge
 or silently retitle a phase because an issue looks similar), **no comment, label, assignment, close or
-edit on any issue the open-work check finds**, **no PR merge without an explicit yes in this turn**,
+edit on any issue the open-work check finds**, **no phase list proposed before the consumers of the contract are listed and decided**, **no open question that changes the number, order or workspace of the phases carried into an issue body**, **no PR merge without an explicit yes in this turn**,
 **no `--admin`**, no branch deletion, no token or credential read or write, no push to a branch the
 user did not name, no re-splitting of an approved phase list behind the user's back, and — **the
 harness repo (`monorepo-agents-harness`) is never an issue target and is never offered as a choice.**
