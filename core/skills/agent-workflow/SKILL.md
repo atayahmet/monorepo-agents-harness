@@ -414,13 +414,42 @@ review without the developer's choice. The reviews are report-only unless the de
 - **A task needs its own checkout (a worktree)**: follow the root `AGENTS.md` gotcha "Worktrees go
   through the harness script". Create it with `bash <bundle>/core/scripts/worktree.sh create <slug>`
   (the slug is the task's tracker key, else the task slug). Pass `--setup`, or run `setup <slug>`,
-  only when the developer asks for it. Your session does not follow `create`: show the developer the
-  printed path and the command that moves the session there (`<bundle>/docs/worktrees.md`, "Move work
-  into the worktree"), run the task's stages only after the session is inside the worktree, and never
-  run the move yourself. In an unattended run, when no developer can move the session, stop after
-  `create`, hand off the path and the command, and run no stage from the main checkout. Never run
-  `git worktree add` yourself, never use an agent tool's own worktree option, and never put a
-  worktree inside the repository or in a temp directory. Run the spec, plan and build stages from a
-  session inside the worktree: the stop gate blocks only for the checkout the session is in, and only
-  warns about another one. The commit gate blocks for the checkout being committed. Details:
+  only when the developer asks for it. Settle this before the stage's first write, the session log
+  and todo included. Your session does not follow `create`:
+  - **Check the files first, before you ask or create.** A worktree gets what is committed at the ref
+    it starts from, not your files: the branch itself when it exists, else `--base`, else the default
+    branch (the local branch, else `origin/`). For each input file of the stage (`<intent.md>`,
+    `1_spec.md`, `2_plan.md`) that your checkout has, run from the repository root:
+    `[ "$(git rev-parse -q --verify <ref>:<path>)" = "$(git hash-object <path>)" ]`. For a worktree
+    that already exists, compare with the file in it. A file your checkout does not have only has to
+    be there. If one is missing or differs, create nothing, and say which file and which ref. Go on
+    when the developer has committed it there, names a ref that has it, or says the copy at the ref
+    is the one to use.
+  - **Claude Code may move itself.** First ask one question: create `<slug>` (branch `<name>`), move
+    this session into it and continue this stage command? After a yes, run `create`, call
+    `EnterWorktree` with `path` set to the printed path (never `name`), then start the stage again
+    from its first step. The yes covers that one stage: every stage stop stays.
+  - **After a no, create nothing and write nothing.** Ask how to go on: you create the worktree and
+    the developer moves the session, or they choose to work without one.
+  - **Ask again before the move** when the branch already existed before this `create`, or `create`
+    says agent files differ, or that it did not or could not compare them. Show those lines, ask
+    again after the developer reviews the branch, and move only on a new yes.
+  - **`create` fails:** when it exits 1, 2 or 3 it prints no path: report its reason and stop. On
+    exit 4, show the path and the reasons and do not move.
+  - **After the move**, read the worktree's root and workspace `AGENTS.md`: the instructions you
+    already have are those of the checkout you started in. A file the developer named is read at the
+    same repo-relative path in the worktree. If it is not there, stop and say so; never copy it from
+    the main checkout.
+  - **Any other agent, or a move that fails** (the tool is missing, or the session is already in
+    another worktree): show the developer the printed path and the command that moves the session
+    there (`<bundle>/docs/worktrees.md`, "Move work into the worktree"), and run the task's stages
+    only after the session is inside the worktree. That `EnterWorktree` call is the only move you
+    make yourself.
+
+  In an unattended run, when no developer can move the session, stop after `create`, hand off the
+  path and the command, and run no stage from the main checkout. Never run `git worktree add`
+  yourself, never use an agent tool's own worktree option to make one, and never put a worktree
+  inside the repository or in a temp directory. Run the spec, plan and build stages from a session
+  inside the worktree: the stop gate blocks only for the checkout the session is in, and only warns
+  about another one. The commit gate blocks for the checkout being committed. Details:
   `<bundle>/docs/worktrees.md`.

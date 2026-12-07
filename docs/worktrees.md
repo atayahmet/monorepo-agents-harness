@@ -84,7 +84,8 @@ Run the script from inside the repository. It works on the repository of the cur
 ## After `create`
 
 Your session stays where it is. Move the work into the printed path (see
-[Move work into the worktree](#move-work-into-the-worktree)), and run the task's stages there (see
+[Move work into the worktree](#move-work-into-the-worktree); Claude Code can do that for you after one
+yes), and run the task's stages there (see
 [Gates and other checkouts](#gates-and-other-checkouts)). When `create` says agent files differ,
 review them first (see [What an unreviewed branch controls](#what-an-unreviewed-branch-controls)).
 `create` also says this on stderr, as one line, so an agent that runs the script alone learns it (see
@@ -193,7 +194,8 @@ place: `bash .agents/monorepo-agents-harness/core/scripts/worktree.sh setup <slu
 
 To work in the worktree, move there. The harness writes no adapter setting that would open the
 worktree to a session elsewhere (no extra directory, writable root or external directory). The move
-is your step: an agent shows the command and never runs it (issue #99).
+is your decision (issues #99 and #125). On Codex and OpenCode you also perform it: the agent shows the
+command and never runs it. Claude Code [may move itself](#one-yes-on-claude-code) after you say yes.
 
 | Agent | What you do | Session |
 | --- | --- | --- |
@@ -207,9 +209,10 @@ is your step: an agent shows the command and never runs it (issue #99).
   once. After the move the stop gate blocks for the worktree's unfinished task.
 - Codex: `-C` sets the folder the session works in. Without `--all` the picker lists only the
   sessions of that folder, so the one you started in another checkout is missing.
-- Unattended runs: with no developer to type the command, the agent stops after `create`, hands off
-  the path and the command, and runs no stage from the main checkout. The stop gate only warns about
-  another checkout, so a run that goes on there would edit the worktree without the block.
+- Unattended runs: with no developer to type the command or approve the move, the agent stops after
+  `create`, hands off the path and the command, and runs no stage from the main checkout. The stop gate
+  only warns about another checkout, so a run that goes on there would edit the worktree without the
+  block.
 - A moved session runs the branch's configuration. Review the branch first (see
   [What an unreviewed branch controls](#what-an-unreviewed-branch-controls)).
 - A moved session also takes the conversation with it. The branch's instructions act on it, and the
@@ -218,6 +221,42 @@ is your step: an agent shows the command and never runs it (issue #99).
 - Claude Code: after `/cd` the harness hooks still run the scripts of the checkout the session started
   in (`CLAUDE_PROJECT_DIR` does not change), on the worktree's task folders. A branch that changes
   those scripts is not checked by its own copy. Start a new session in the worktree for that.
+
+#### One yes on Claude Code
+
+When a stage command needs a worktree, the agent first checks the stage's input files (below). Then it
+asks one question before the stage writes anything: create the worktree, move this session into it and
+continue the stage? After a yes it runs `create`,
+calls `EnterWorktree` with the printed path, and starts the stage again from its first step. Nothing is
+written in the main checkout, and you do not run the command a second time. The yes covers that one
+stage; each stage still stops where it did.
+
+- **Input files are checked before anything is created.** A worktree holds what is committed at the
+  ref it starts from: the branch when it exists, else `--base`, else the default branch, not the branch
+  you are on. When an intent, spec or plan the stage reads is missing there or differs from your copy
+  (also one you have not committed), the agent says which and creates nothing. Commit it on that ref,
+  or name a ref that has it.
+- After a no, the agent creates and writes nothing, and asks how you want to go on.
+- Claude Code shows its own permission prompt for this move, because the path is outside
+  `.claude/worktrees/`. An allow rule did not skip it, and a run with nobody to answer is refused.
+- The agent does not move on that first yes when the branch already existed, or `create` says agent
+  files differ, or that it did not or could not compare them. It asks again after you review the
+  branch. No note does not mean the branch is safe (see
+  [What an unreviewed branch controls](#what-an-unreviewed-branch-controls)).
+- When `create` exits 1, 2 or 3, the agent reports the reason and stops. On exit 4 it shows the path
+  and the reasons and does not move.
+- It shows the command above instead when the tool is missing or refuses, or the run is unattended. By
+  the tool's own description, it refuses a session that is already in another worktree.
+- The move keeps the conversation, and the stop gate then blocks for the worktree's unfinished task.
+  As after `/cd`, the harness hooks still run the starting checkout's scripts. The instructions already
+  in the context stay those of the starting checkout, so the agent reads the worktree's `AGENTS.md`
+  files itself.
+- Claude Code then treats the session as isolated in the worktree: it refused a git command that
+  pointed at the main checkout with `git -C`.
+- To go back, ask the agent to leave the worktree (`ExitWorktree` with `keep`). Remove a harness
+  worktree only with `worktree.sh remove`.
+
+Checked on Claude Code 2.1.337 (2026-12-07). The tool is Claude Code's own; the harness only names it.
 
 ### Secrets
 

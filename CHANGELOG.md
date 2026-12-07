@@ -17,6 +17,30 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.58] - 2026-12-07
+
+### Changed
+
+- **One yes, then the stage continues inside the worktree** (issue #125, Claude Code). Until now the agent
+  stopped after `worktree.sh create`, you typed `/cd <path>` and ran the stage command again. Now the agent
+  asks one question before the stage writes anything; after a yes it creates the worktree, moves the
+  session with Claude Code's `EnterWorktree` tool and starts the stage again there. Claude Code also shows
+  its own permission prompt for that move. The yes covers one stage.
+- Before it asks, it checks that the stage's input files are the same at the ref the worktree starts
+  from, and creates nothing when one is missing or differs. After a no it creates and writes nothing.
+- It asks again after you review the branch when the branch already existed or `create` reports differing
+  agent files. A failed `create` never moves the session. It still shows the command instead when the
+  tool is missing or refuses, or the run is unattended.
+- Codex and OpenCode are unchanged: you perform the move. No adapter setting is written.
+- The worktree rule, the agent-workflow skill, the three `/monorepo-harness-worktree` entry points,
+  `docs/worktrees.md`, `PORTABILITY.md` and the Claude Code adapter README say so.
+
+### Upgrade Notes
+
+`core/root-AGENTS.md` changed (the gotcha "Worktrees go through the harness script"). `worktree.sh` did
+not change. Upgrade prompt: `changelogs/version-0.4.0-rc.58.md` (accept the new gotcha text in the
+`AGENTS.md` merge step, or the agent keeps stopping after `create`).
+
 ## [0.4.0-rc.57] - 2026-12-05
 
 ### Added

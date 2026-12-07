@@ -100,7 +100,7 @@ for w in "Worktrees go through the harness script" "needs its own checkout" \
          "Pass \`--setup\`, or run \`setup <slug>\`, only when the developer asks for it" \
          "show the developer the printed path and the command that moves the session there" \
          "run the task's stages only after the session is inside the worktree" \
-         "never run the move yourself" \
+         "is the only move you make yourself" \
          "when no developer can move the session, stop after \`create\`" \
          "run no stage from the main checkout"; do
   says "root AGENTS.md Gotcha 9: $w" "$g9" "$w"
@@ -113,7 +113,7 @@ for w in "Worktrees go through the harness script" "needs its own checkout" "wor
          "Pass \`--setup\`, or run \`setup <slug>\`, only when the developer asks for it" \
          "show the developer the printed path and the command that moves the session there" \
          "run the task's stages only after the session is inside the worktree" \
-         "never run the move yourself" \
+         "is the only move you make yourself" \
          "when no developer can move the session, stop after \`create\`" \
          "run no stage from the main checkout"; do
   says "agent-workflow Edge cases: $w" "$edge" "$w"
@@ -279,13 +279,14 @@ done
 nb="$(printf '%s' "$b" | norm)"
 for w in "\`/cd <path>\`" "\`codex resume --all -C \"<path>\"\`" "\`opencode \"<path>\"\`" \
          "A new agent session started in the path" \
-         "The move is the developer's step: never run it for them" \
+         "the move is the developer's step: never run it for them" \
          "never add the path to an adapter setting (an extra directory, a writable root, an external directory)" \
          "before they open a session there or move this one there"; do
   says "entry body (#99): $w" "$nb" "$w"
 done
 saysn "entry body: no 'extra-directory setting' advice" "$nb" "extra-directory setting"
-move="$(awk '/^### Move work into the worktree/ {on=1; next} on && /^##/ {exit} on {print}' "$DOC" | norm)"
+# The section keeps its #### subsections (issue #125).
+move="$(awk '/^### Move work into the worktree/ {on=1; next} on && /^###? / {exit} on {print}' "$DOC" | norm)"
 for w in "| Claude Code | Type \`/cd <path>\` | the conversation continues |" \
          "| Codex | Exit, run \`codex resume --all -C \"<path>\"\`, pick the session | the conversation continues |" \
          "| OpenCode | Run \`opencode \"<path>\"\` | a new session |" \
@@ -328,6 +329,59 @@ for f in docs/worktrees.md PORTABILITY.md adapters/claude-code/README.md adapter
   saysn "$f does not hand a session the whole worktree root" "$(norm < "$REPO/$f")" \
         "--add-dir ~/.harness-worktrees"
 done
+
+# Issue #125: on Claude Code, one yes lets the agent move itself with EnterWorktree and continue the
+# stage. The other adapters keep the developer's move, and no worktree is made with an agent tool.
+for w in "before the stage's first write" "Claude Code may move itself" "ask one question" \
+         "call \`EnterWorktree\` with \`path\` set to the printed path (never \`name\`)" \
+         "start the stage again from its first step" "covers that one stage" \
+         "ask again after the developer reviews the branch" "worktree option to make one"; do
+  says "root AGENTS.md Gotcha 9 (#125): $w" "$g9" "$w"
+  says "agent-workflow Edge cases (#125): $w" "$edge" "$w"
+done
+for w in "same repo-relative path" "never copy it from the main checkout" \
+         "read the worktree's root and workspace \`AGENTS.md\`"; do
+  says "agent-workflow Edge cases (#125): $w" "$edge" "$w"
+done
+for w in "Claude Code may move this session itself" "only after the developer says yes in this turn" \
+         "\`EnterWorktree\` with \`path\` set to the printed path, never \`name\`" \
+         "On any other agent, or when the move fails" "ask again after they review"; do
+  says "entry body (#125): $w" "$nb" "$w"
+done
+for w in "may move itself" "\`EnterWorktree\`" "its own permission prompt" "2.1.337" \
+         "instructions already in the context" "\`ExitWorktree\`" "unattended"; do
+  says "docs Move work into the worktree (#125): $w" "$move" "$w"
+done
+saysn "docs: no 'an agent shows the command and never runs it'" "$all" "an agent shows the command and never runs it"
+says  "PORTABILITY (#125): the Claude Code self-move" "$port" "\`EnterWorktree\`"
+says  "claude-code README (#125): the self-move" "$(norm < "$REPO/adapters/claude-code/README.md")" "\`EnterWorktree\`"
+for a in codex opencode; do
+  saysn "$a README (#125): no self-move claim" "$(norm < "$REPO/adapters/$a/README.md")" "EnterWorktree"
+done
+
+# PR #126 review: input files are compared before anything is created, a no writes nothing, a failed
+# create never moves, and an existing branch needs a second yes.
+for w in "input file of the stage" "if it is missing or differs there, create nothing and say so" \
+         "After a no, create nothing and write nothing" "the branch already existed" \
+         "exits 1, 2 or 3 it prints no path" "exit 4, show the path and the reasons and do not move"; do
+  says "root AGENTS.md Gotcha 9 (review): $w" "$g9" "$w"
+done
+for w in "input file of the stage" "git rev-parse -q --verify <ref>:<path>" "git hash-object <path>" \
+         "local branch, else \`origin/\`" "For a worktree that already exists, compare with the file in it" \
+         "create nothing, and say which file and which ref" "After a no, create nothing and write nothing" \
+         "the branch already existed" "exits 1, 2 or 3 it prints no path" \
+         "exit 4, show the path and the reasons and do not move"; do
+  says "agent-workflow Edge cases (review): $w" "$edge" "$w"
+done
+for w in "A branch that already existed needs the same" "do not move there"; do
+  says "entry body (review): $w" "$nb" "$w"
+done
+for w in "before anything is created" "default branch" "After a no" "branch already existed" \
+         "exits 1, 2 or 3" "does not move"; do
+  says "docs one yes (review): $w" "$move" "$w"
+done
+saysn "docs: no 'not committed is not there' claim" "$all" "One that is not committed is not there"
+saysn "agent-workflow Edge cases: a failed create shows no made-up path" "$edge" "\`create\` exits non-zero"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
