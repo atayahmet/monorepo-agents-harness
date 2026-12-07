@@ -15,6 +15,9 @@ Code move into a new worktree after one yes and continue the stage there (issue 
   skill: Claude Code may ask one question, run `worktree.sh create`, enter the printed path with
   `EnterWorktree` and start the stage again there. Other agents, and every failed move, keep the old
   behavior: show the command and wait.
+- Every agent checks the stage's input files (intent, spec, plan) against the ref the worktree starts
+  from before it creates one. Claude Code creates nothing after a no, asks again for a branch that
+  already existed, and never moves after a failed `create`.
 - The `/monorepo-harness-worktree` entry points say the same.
 
 ## Commands to run

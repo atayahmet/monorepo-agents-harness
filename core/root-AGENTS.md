@@ -88,13 +88,19 @@ A {{MONOREPO_FRAMEWORK}}-managed monorepo with multiple workspaces under `apps/`
    `/monorepo-harness-worktree create <slug>`). Name it after the task: its tracker key, else the task
    slug; add `--branch <name>` when the project has a branch naming rule. Pass `--setup`, or run
    `setup <slug>`, only when the developer asks for it: it runs the project's setup script. Settle
-   this before the stage's first write. The work goes in the path it prints, but your session does
-   not follow `create`:
+   this before the stage's first write. First check that each input file of the stage (an intent,
+   spec or plan) is the same at the ref the worktree starts from: the branch when it exists, else
+   `--base`, else the default branch; if it is missing or differs there, create nothing and say so.
+   The work goes in the path `create` prints, but your session does not follow it:
    - **Claude Code may move itself.** First ask one question: create the worktree, move this session
      into it and continue the current stage? After a yes, run `create`, call `EnterWorktree` with
      `path` set to the printed path (never `name`), then start the stage again from its first step.
-     The yes covers that one stage. When `create` says agent files differ, or that it did not or
-     could not compare them, ask again after the developer reviews the branch.
+     The yes covers that one stage. After a no, create nothing and write nothing, and ask how to go
+     on. When the branch already existed, or `create` says agent files differ, or that it did not or
+     could not compare them, ask again after the developer reviews the branch, and move only on a
+     new yes.
+   - **`create` fails:** when it exits 1, 2 or 3 it prints no path: report its reason and stop. On
+     exit 4, show the path and the reasons and do not move.
    - **Any other agent, or a move that fails:** show the developer the printed path and the command
      that moves the session there (the docs below list it per agent), and run the task's stages only
      after the session is inside the worktree. That `EnterWorktree` call is the only move you make

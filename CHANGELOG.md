@@ -26,8 +26,11 @@ Release procedure (harness maintainers):
   asks one question before the stage writes anything; after a yes it creates the worktree, moves the
   session with Claude Code's `EnterWorktree` tool and starts the stage again there. Claude Code also shows
   its own permission prompt for that move. The yes covers one stage.
-- It still shows the command instead when `create` fails, the tool is missing or refuses, or the run is
-  unattended. When `create` reports differing agent files, it asks again after you review the branch.
+- Before it asks, it checks that the stage's input files are the same at the ref the worktree starts
+  from, and creates nothing when one is missing or differs. After a no it creates and writes nothing.
+- It asks again after you review the branch when the branch already existed or `create` reports differing
+  agent files. A failed `create` never moves the session. It still shows the command instead when the
+  tool is missing or refuses, or the run is unattended.
 - Codex and OpenCode are unchanged: you perform the move. No adapter setting is written.
 - The worktree rule, the agent-workflow skill, the three `/monorepo-harness-worktree` entry points,
   `docs/worktrees.md`, `PORTABILITY.md` and the Claude Code adapter README say so.

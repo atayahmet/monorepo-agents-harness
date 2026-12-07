@@ -359,5 +359,29 @@ for a in codex opencode; do
   saysn "$a README (#125): no self-move claim" "$(norm < "$REPO/adapters/$a/README.md")" "EnterWorktree"
 done
 
+# PR #126 review: input files are compared before anything is created, a no writes nothing, a failed
+# create never moves, and an existing branch needs a second yes.
+for w in "input file of the stage" "if it is missing or differs there, create nothing and say so" \
+         "After a no, create nothing and write nothing" "the branch already existed" \
+         "exits 1, 2 or 3 it prints no path" "exit 4, show the path and the reasons and do not move"; do
+  says "root AGENTS.md Gotcha 9 (review): $w" "$g9" "$w"
+done
+for w in "input file of the stage" "git rev-parse -q --verify <ref>:<path>" "git hash-object <path>" \
+         "local branch, else \`origin/\`" "For a worktree that already exists, compare with the file in it" \
+         "create nothing, and say which file and which ref" "After a no, create nothing and write nothing" \
+         "the branch already existed" "exits 1, 2 or 3 it prints no path" \
+         "exit 4, show the path and the reasons and do not move"; do
+  says "agent-workflow Edge cases (review): $w" "$edge" "$w"
+done
+for w in "A branch that already existed needs the same" "do not move there"; do
+  says "entry body (review): $w" "$nb" "$w"
+done
+for w in "before anything is created" "default branch" "After a no" "branch already existed" \
+         "exits 1, 2 or 3" "does not move"; do
+  says "docs one yes (review): $w" "$move" "$w"
+done
+saysn "docs: no 'not committed is not there' claim" "$all" "One that is not committed is not there"
+saysn "agent-workflow Edge cases: a failed create shows no made-up path" "$edge" "\`create\` exits non-zero"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -224,21 +224,29 @@ command and never runs it. Claude Code [may move itself](#one-yes-on-claude-code
 
 #### One yes on Claude Code
 
-When a stage command needs a worktree, the agent asks one question before the stage writes anything:
-create the worktree, move this session into it and continue the stage? After a yes it runs `create`,
+When a stage command needs a worktree, the agent first checks the stage's input files (below). Then it
+asks one question before the stage writes anything: create the worktree, move this session into it and
+continue the stage? After a yes it runs `create`,
 calls `EnterWorktree` with the printed path, and starts the stage again from its first step. Nothing is
 written in the main checkout, and you do not run the command a second time. The yes covers that one
 stage; each stage still stops where it did.
 
+- **Input files are checked before anything is created.** A worktree holds what is committed at the
+  ref it starts from: the branch when it exists, else `--base`, else the default branch, not the branch
+  you are on. When an intent, spec or plan the stage reads is missing there or differs from your copy
+  (also one you have not committed), the agent says which and creates nothing. Commit it on that ref,
+  or name a ref that has it.
+- After a no, the agent creates and writes nothing, and asks how you want to go on.
 - Claude Code shows its own permission prompt for this move, because the path is outside
   `.claude/worktrees/`. An allow rule did not skip it, and a run with nobody to answer is refused.
-- The agent does not move on that first yes when `create` says agent files differ, or that it did not
-  or could not compare them. It asks again after you review the branch.
-- It shows the command above instead when `create` fails, the tool is missing or refuses, or the run
-  is unattended. By the tool's own description, it refuses a session that is already in another
-  worktree.
-- A file you named, such as an intent, must be in the worktree. One that is not committed is not
-  there: the agent says so and stops.
+- The agent does not move on that first yes when the branch already existed, or `create` says agent
+  files differ, or that it did not or could not compare them. It asks again after you review the
+  branch. No note does not mean the branch is safe (see
+  [What an unreviewed branch controls](#what-an-unreviewed-branch-controls)).
+- When `create` exits 1, 2 or 3, the agent reports the reason and stops. On exit 4 it shows the path
+  and the reasons and does not move.
+- It shows the command above instead when the tool is missing or refuses, or the run is unattended. By
+  the tool's own description, it refuses a session that is already in another worktree.
 - The move keeps the conversation, and the stop gate then blocks for the worktree's unfinished task.
   As after `/cd`, the harness hooks still run the starting checkout's scripts. The instructions already
   in the context stay those of the starting checkout, so the agent reads the worktree's `AGENTS.md`
