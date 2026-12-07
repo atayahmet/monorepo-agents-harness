@@ -151,9 +151,10 @@ work, ignored files outside the junk list (an `.env`) and unmerged commits unles
 2.1.246 or later), or open a new Claude Code session in it. Ignored files such as `node_modules` and
 `.env` are not checked out: `create` copies the ones the project lists in
 `.agents/worktree-copy.txt`, and `--setup` (or `setup <slug>`) runs the project's
-`.agents/worktree-setup.sh` there, e.g. its install. The move is your step and needs no setting. To
-edit a worktree while the session stays in the main checkout, add that one worktree
-(`claude --add-dir <path>`, or `/add-dir`). Details: `docs/worktrees.md`.
+`.agents/worktree-setup.sh` there, e.g. its install. The move is your decision and needs no setting:
+type the command, or say yes once and the agent moves the session itself with `EnterWorktree`, then
+continues the stage. To edit a worktree while the session stays in the main checkout, add that one
+worktree (`claude --add-dir <path>`, or `/add-dir`). Details: `docs/worktrees.md`.
 
 ### `/monorepo-self-improve` — Harvest patterns into project-owned rules and skills
 

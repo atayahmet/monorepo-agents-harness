@@ -93,9 +93,11 @@ test enforces the boundary.
 - **Worktree access differs per agent; the location does not.** Every adapter gets the same root
   (`~/.harness-worktrees/<repo-id>/<slug>`, from `core/scripts/worktree.sh`), and a new session
   started inside a worktree needs no setup anywhere. Claude Code and Codex key trust to the main
-  repository. Moving work into a worktree needs no setting either, and the developer runs it:
+  repository. Moving work into a worktree needs no setting either, and the developer decides it:
   `/cd <path>` (Claude Code), `codex resume --all -C "<path>"` (Codex), `opencode "<path>"`
-  (OpenCode, a new session). Editing a worktree while the session stays in the main checkout needs
+  (OpenCode, a new session). Only Claude Code can also move itself, with its `EnterWorktree` tool
+  after one yes (issue #125); the other agents have no such tool, so the developer runs the command.
+  Editing a worktree while the session stays in the main checkout needs
   `--add-dir` on Claude Code and Codex, and Codex's sandbox blocks `.git` writes in every checkout.
   These are documented in `docs/worktrees.md`, never written into a project's settings, and the root
   is never moved into the repository to avoid them.

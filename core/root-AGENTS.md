@@ -87,15 +87,24 @@ A {{MONOREPO_FRAMEWORK}}-managed monorepo with multiple workspaces under `apps/`
    `bash .agents/monorepo-agents-harness/core/scripts/worktree.sh create <slug>` (or
    `/monorepo-harness-worktree create <slug>`). Name it after the task: its tracker key, else the task
    slug; add `--branch <name>` when the project has a branch naming rule. Pass `--setup`, or run
-   `setup <slug>`, only when the developer asks for it: it runs the project's setup script. The
-   work goes in the path it prints, but your session does not follow `create`: show the developer
-   the printed path and the command that moves the session there (the docs below list it per
-   agent), run the task's stages only after the session is inside the worktree, and never run the
-   move yourself. In an unattended run, when no developer can move the session, stop after
-   `create`, hand off the path and the command, and run no stage from the main checkout. Never run
-   `git worktree add` yourself, never use an agent tool's own worktree option, and never put a
-   worktree inside the repository or in a temp directory. When the developer asks for a specific
-   tool or path, that is their call. Details: `.agents/monorepo-agents-harness/docs/worktrees.md`.
+   `setup <slug>`, only when the developer asks for it: it runs the project's setup script. Settle
+   this before the stage's first write. The work goes in the path it prints, but your session does
+   not follow `create`:
+   - **Claude Code may move itself.** First ask one question: create the worktree, move this session
+     into it and continue the current stage? After a yes, run `create`, call `EnterWorktree` with
+     `path` set to the printed path (never `name`), then start the stage again from its first step.
+     The yes covers that one stage. When `create` says agent files differ, or that it did not or
+     could not compare them, ask again after the developer reviews the branch.
+   - **Any other agent, or a move that fails:** show the developer the printed path and the command
+     that moves the session there (the docs below list it per agent), and run the task's stages only
+     after the session is inside the worktree. That `EnterWorktree` call is the only move you make
+     yourself.
+
+   In an unattended run, when no developer can move the session, stop after `create`, hand off the
+   path and the command, and run no stage from the main checkout. Never run `git worktree add`
+   yourself, never use an agent tool's own worktree option to make one, and never put a worktree
+   inside the repository or in a temp directory. When the developer asks for a specific tool or
+   path, that is their call. Details: `.agents/monorepo-agents-harness/docs/worktrees.md`.
 
 ## Before You Start — Mandatory Checklist
 
