@@ -451,7 +451,9 @@ review without the developer's choice. The reviews are report-only unless the de
   memory-gate when the verification plan is not `N/A`.
 - **A task needs its own checkout (a worktree)**: follow the root `AGENTS.md` gotcha "Worktrees go
   through the harness script". Create it with `bash <bundle>/core/scripts/worktree.sh create <slug>`
-  (the slug is the task's tracker key, else the task slug). Pass `--setup`, or run `setup <slug>`,
+  (the slug is the task's tracker key, else the task slug). When the task already has a branch, in
+  the main checkout or elsewhere, pass it with `--branch <name>`, or `create` starts a second one;
+  ask when you cannot tell. Pass `--setup`, or run `setup <slug>`,
   only when the developer asks for it. Settle this before the stage's first write, the session log
   and todo included. Your session does not follow `create`:
   - **Check first, before you ask or create.** Run the `create` you plan to run with one

@@ -414,5 +414,14 @@ says "agent-workflow Phase 1 (#129): settle the checkout first" \
      "$(awk '/^## Phase 1 / {on=1; next} on && /^## / {exit} on {print}' "$REPO/core/skills/agent-workflow/SKILL.md" | norm)" \
      "Settle the checkout first"
 
+# Issue #129 review: the rules pass an existing task branch to create, and the docs table does not read
+# as if --check copied files.
+for w in "When the task already has a branch" "or \`create\` starts a second one"; do
+  says "root AGENTS.md Gotcha 9 (#129 review): $w" "$g9" "$w"
+  says "agent-workflow Edge cases (#129 review): $w" "$edge" "$w"
+done
+saysn "docs create row (#129 review): --check is not followed by the copy step" "$d" \
+      "\`--check\` runs the refusals and creates nothing. Then it copies"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

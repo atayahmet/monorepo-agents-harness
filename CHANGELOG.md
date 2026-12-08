@@ -30,6 +30,8 @@ Release procedure (harness maintainers):
   not tell the two apart.
 - **`create --check`** runs the refusals and creates nothing, so the agent learns all of this before it
   asks you.
+- A task that already has a branch passes it with `--branch`, and `--check` names the main checkout's
+  branch before it offers a new one. A rebase or bisect stopped on the branch counts as checked out.
 - **`/monorepo-harness-spec`, `-plan` and `-build` settle the checkout before their first write**, on
   all three adapters. The worktree rule, the agent-workflow skill, `docs/worktrees.md` and the
   `/monorepo-harness-worktree` entry points say the same.

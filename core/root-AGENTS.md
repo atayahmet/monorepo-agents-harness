@@ -86,7 +86,9 @@ A {{MONOREPO_FRAMEWORK}}-managed monorepo with multiple workspaces under `apps/`
    works in the main checkout, or the current branch must stay untouched), create it with
    `bash .agents/monorepo-agents-harness/core/scripts/worktree.sh create <slug>` (or
    `/monorepo-harness-worktree create <slug>`). Name it after the task: its tracker key, else the task
-   slug; add `--branch <name>` when the project has a branch naming rule. Pass `--setup`, or run
+   slug; add `--branch <name>` when the project has a branch naming rule. When the task already has a
+   branch, in the main checkout or elsewhere, pass it with `--branch <name>`, or `create` starts a
+   second one; ask when you cannot tell. Pass `--setup`, or run
    `setup <slug>`, only when the developer asks for it: it runs the project's setup script. Settle
    this before the stage's first write. Before you ask or create, run that `create` with one
    `--need <file>` for each input file of the stage (an intent, spec or plan) and `--check`, which
