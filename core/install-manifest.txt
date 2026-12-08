@@ -72,9 +72,13 @@ core/scripts/team-infer.sh
 core/scripts/agents-tree.sh
 core/skills/agents-init
 core/skills/agents-init/SKILL.md
-# The `/monorepo-harness-review --auto-fix` helper (issue #77): preflight, check-fix, security-due.
+# The `--auto-fix` helper of `/monorepo-harness-review` (issue #77) and
+# `/monorepo-harness-security-review` (issue #124): preflight, check-fix, security-due, decision-due.
 # Shipped via the `core` row above; listed explicitly so it is a first-class, audited install row.
 core/scripts/review-fix-loop.sh
+# The loop both of those commands follow (issue #124). Shipped via the `core` row above; listed
+# explicitly so it is a first-class, audited install row.
+core/skills/pr-review/review-fix-loop.md
 # The `/monorepo-harness-worktree` helper (issue #85): one root outside the repository for the
 # worktrees the harness creates, plus path, create, list, remove and prune. Shipped via the `core` row
 # above; listed explicitly so it is a first-class, audited install row.

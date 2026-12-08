@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# review-fix-loop — the deterministic checks behind `/monorepo-harness-review --auto-fix` (issue #77).
-# Agent-agnostic.
+# review-fix-loop — the deterministic checks behind `--auto-fix` on `/monorepo-harness-review`
+# (issue #77) and `/monorepo-harness-security-review` (issue #124). Agent-agnostic.
 #
-# The review-fix loop itself (review → fix Important findings → verify → commit locally → review
-# again) is described once in core/skills/pr-review/SKILL.md, "Review-fix loop (--auto-fix)". The
-# decisions that must not depend on the model live here, so every adapter reaches the same answer
-# and a test can assert it — the same split as build-review-tier.sh (issue #41).
+# The review-fix loop itself (review → fix findings → verify → commit locally → review again) is
+# described once in core/skills/pr-review/review-fix-loop.md. The decisions that must not depend on
+# the model live here, so every adapter reaches the same answer and a test can assert it — the same
+# split as build-review-tier.sh (issue #41).
 #
 # Subcommands (run from inside the project's git work tree):
 #   preflight [--max-rounds <n>]  — refuse to start on a dirty working tree (tracked changes, staged
@@ -19,16 +19,21 @@
 #   security-due <from-ref>       — line 1 is exactly `yes` or `no`: whether <from-ref>..HEAD touched a
 #                                   security-sensitive path, so the security pass must run on the
 #                                   next review even if it is not the closing pass. The rest explains.
+#   decision-due <round-start>    — run after each fix of a security finding. Refuses when a change
+#                                   since <round-start> (committed, staged, unstaged, untracked,
+#                                   deleted or renamed) touches a lockfile, a dependency manifest, a
+#                                   migration or schema file, an env file, or a deployment or CI file.
+#                                   Such a fix needs the developer's decision. Test files do not count.
 #
 # The script never commits, pushes or edits anything.
 #
-# Exit codes: 0 = pass / decided, 1 = refused (preflight, check-fix), 2 = usage error.
+# Exit codes: 0 = pass / decided, 1 = refused (preflight, check-fix, decision-due), 2 = usage error.
 set -uo pipefail
 
 DEFAULT_ROUNDS=2
 MAX_ROUNDS_CAP=5
 
-usage() { sed -n '2,26p' "$0"; }
+usage() { sed -n '2,/^set -uo/p' "$0" | sed '$d'; }
 die_usage() { echo "review-fix-loop: $*" >&2; exit 2; }
 
 in_work_tree() {
@@ -66,6 +71,34 @@ sensitive_reason() {
     | grep -Eq '(auth|security|secret|crypto|token|session|permission|acl|oauth|jwt|password|credential|webhook)'; then
     echo "security keyword in path"
   fi
+}
+
+# decision_reason <path> - print why a fix to this path needs a decision, or nothing.
+decision_reason() {
+  local p b
+  is_test_file "$1" && return
+  p="/$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  b="${p##*/}"
+  case "$b" in
+    package-lock.json|npm-shrinkwrap.json|pnpm-lock.yaml|yarn.lock|bun.lockb|bun.lock|go.sum|\
+    cargo.lock|gemfile.lock|composer.lock|poetry.lock|uv.lock|pipfile.lock|podfile.lock|\
+    pubspec.lock|packages.lock.json|mix.lock) echo "lockfile"; return ;;
+    package.json|pnpm-workspace.yaml|.npmrc|requirements*.txt|pyproject.toml|setup.py|setup.cfg|\
+    pipfile|go.mod|cargo.toml|gemfile|*.gemspec|composer.json|pom.xml|build.gradle|\
+    build.gradle.kts|settings.gradle|settings.gradle.kts|libs.versions.toml|package.swift|podfile|\
+    pubspec.yaml|*.csproj|packages.config|mix.exs|deno.json) echo "dependency manifest"; return ;;
+    .env|.env.*|*.env|.envrc) echo "env file"; return ;;
+    *.sql|*.prisma|schema.rb) echo "schema or migration"; return ;;
+    dockerfile|dockerfile.*|*.dockerfile|docker-compose*.yml|docker-compose*.yaml|compose.yml|\
+    compose.yaml|compose.*.yml|compose.*.yaml|.gitlab-ci.yml|bitbucket-pipelines.yml|jenkinsfile|\
+    azure-pipelines.yml|*.tf|*.tfvars|vercel.json|netlify.toml|wrangler.toml|fly.toml|\
+    serverless.yml|procfile|render.yaml|app.yaml) echo "deployment or CI file"; return ;;
+  esac
+  case "$p" in
+    */migrations/*|*/migration/*|*/migrate/*) echo "schema or migration" ;;
+    */.github/workflows/*|*/.github/actions/*|*/.circleci/*|*/k8s/*|*/kubernetes/*|*/helm/*|\
+    */deploy/*) echo "deployment or CI file" ;;
+  esac
 }
 
 CMD="${1:-}"
@@ -148,6 +181,29 @@ case "$CMD" in
       echo "no"
       echo "No security-sensitive path changed since ${from:0:12} — the security pass waits for the closing pass."
     fi
+    ;;
+
+  decision-due)
+    in_work_tree
+    from="$(resolve_ref "${1:-}")" || exit 2
+    # --no-renames keeps the old name of a renamed file; :/ and --full-name see the whole tree
+    # from any folder.
+    changed="$( { git -c core.quotePath=false diff --no-renames --name-only "$from" 2>/dev/null
+                  git -c core.quotePath=false ls-files --others --exclude-standard --full-name :/ \
+                    2>/dev/null; } | sort -u )"
+    hits=""
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      reason="$(decision_reason "$f")"
+      [ -n "$reason" ] && hits="${hits}${f} (${reason})"$'\n'
+    done <<< "$changed"
+    if [ -n "$hits" ]; then
+      echo "review-fix-loop: decision-due refused — the fix needs the developer's decision."
+      echo "Undo this fix and report the finding as \`needs a decision\`:"
+      printf '%s' "$hits" | sed 's/^/  /'
+      exit 1
+    fi
+    echo "review-fix-loop: decision-due passed — no decision path changed since ${from:0:12}."
     ;;
 
   *) usage >&2; die_usage "unknown subcommand: $CMD" ;;

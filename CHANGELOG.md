@@ -17,6 +17,33 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.63] - 2026-12-08
+
+### Added
+
+- **`/monorepo-harness-security-review --auto-fix`** (issue #124), with `--fix-nits` and
+  `--max-rounds <n>` as on the review command. It fixes the findings in bounded rounds and commits
+  locally as `fix(security): round <k> — …`. It never pushes, comments, merges or approves. After a
+  loop with fix commits, the review passes run once on them, report-only.
+- **`review-fix-loop.sh decision-due <ref>`**: refuses a security fix that touches a lockfile, a
+  dependency manifest, a migration or schema file, an env file, or a deployment or CI file.
+
+### Changed
+
+- **Some security findings are no longer fixed automatically**, also by
+  `/monorepo-harness-review --auto-fix`. A change to auth, a key or secret, dependencies, a schema or
+  a deployment setting is reported as `needs a decision`. So is a hardening nit that changes behavior.
+- **A secret in the diff is reported as `rotate the secret`** by both review commands, also without
+  `--auto-fix`. The report never shows its value.
+- **`--auto-fix` needs a diff that ends at `HEAD`.** With another branch or an earlier range it stops,
+  because the fix commits would fall outside the review.
+- The loop is now written once, in `core/skills/pr-review/review-fix-loop.md`.
+
+### Upgrade Notes
+
+- Nothing to run. The sync and the adapter refresh bring the new files.
+- See `changelogs/version-0.4.0-rc.63.md` for what to check.
+
 ## [0.4.0-rc.62] - 2026-12-08
 
 ### Fixed

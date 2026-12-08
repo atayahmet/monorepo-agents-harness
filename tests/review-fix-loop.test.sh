@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for review-fix-loop.sh — the deterministic helper behind `/monorepo-harness-review --auto-fix`
-# (issue #77): the clean-tree preflight, the new-file check and the security-pass trigger.
+# (issue #77): the clean-tree preflight, the new-file check and the security-pass trigger. Plus the
+# decision-path check for security fixes (issue #124).
 #
 # Repo-local on purpose: this file is NOT listed in core/install-manifest.txt, so it never reaches a
 # consumer bundle (core/ is copied whole into every install, and a test tree there would ship).
@@ -124,6 +125,64 @@ is   "security-due exits 0 when it decides" "$(code security-due "$base")" "0"
 new_fixture; base="$(head_sha)"
 is   "no change is not security-sensitive" "$(first security-due "$base")" "no"
 is   "security-due without a ref is a usage error" "$(code security-due)" "2"
+
+echo "review-fix-loop — decision-due"
+
+# edit_file <path> - change the file on disk without committing.
+edit_file() { mkdir -p "$FIXTURE/$(dirname "$1")"; printf 'changed\n' >> "$FIXTURE/$1"; }
+
+# A fixable security finding: edit existing code, add a test. Both checks pass.
+new_fixture; commit_file src/db/users.ts; base="$(head_sha)"
+edit_file src/db/users.ts
+edit_file src/db/users.test.ts
+is   "a code fix with a test passes decision-due" "$(code decision-due "$base")" "0"
+is   "a code fix with a test passes check-fix" "$(code check-fix "$base")" "0"
+is   "no change since the ref passes" "$(code decision-due HEAD)" "0"
+
+for f in pnpm-lock.yaml package.json apps/web/package.json requirements-dev.txt pyproject.toml \
+         go.mod Cargo.lock db/migrations/0002_add_role.py prisma/schema.prisma db/schema.sql \
+         .env apps/api/.env.production config/prod.env Dockerfile docker-compose.yml \
+         .github/workflows/ci.yml infra/main.tf k8s/deployment.yaml vercel.json; do
+  new_fixture; commit_file "$f"; base="$(head_sha)"
+  edit_file "$f"
+  is   "a change to $f needs a decision" "$(code decision-due "$base")" "1"
+done
+
+new_fixture; commit_file package.json; base="$(head_sha)"
+edit_file package.json
+says "the refusal names the file" "$(run decision-due "$base")" "package.json (dependency manifest)"
+
+new_fixture; base="$(head_sha)"
+commit_file db/migrations/0001.sql
+is   "a committed change is seen" "$(code decision-due "$base")" "1"
+
+new_fixture; base="$(head_sha)"
+edit_file .env.local
+is   "an untracked file is seen" "$(code decision-due "$base")" "1"
+( cd "$FIXTURE" && git add .env.local )
+is   "a staged file is seen" "$(code decision-due "$base")" "1"
+
+new_fixture; commit_file yarn.lock; base="$(head_sha)"
+rm "$FIXTURE/yarn.lock"
+is   "a deletion is seen" "$(code decision-due "$base")" "1"
+
+new_fixture; commit_file Dockerfile; base="$(head_sha)"
+( cd "$FIXTURE" && git mv Dockerfile old.txt )
+is   "a rename away from a decision path is seen" "$(code decision-due "$base")" "1"
+
+new_fixture; commit_file src/app.ts; base="$(head_sha)"
+edit_file .env
+is   "an untracked file is seen from a subfolder" \
+  "$( cd "$FIXTURE/src" && bash "$HELPER" decision-due "$base" >/dev/null 2>&1; echo $? )" "1"
+
+new_fixture; base="$(head_sha)"
+edit_file tests/fixtures/seed.sql
+is   "a test fixture does not need a decision" "$(code decision-due "$base")" "0"
+
+new_fixture
+is   "decision-due without a ref is a usage error" "$(code decision-due)" "2"
+is   "decision-due with a bad ref is a usage error" "$(code decision-due no-such-ref)" "2"
+case "$(run --help)" in *'set -uo'*) bad "--help prints only the header" "shows code" ;; *) ok "--help prints only the header" ;; esac
 
 echo "review-fix-loop — usage"
 is   "unknown subcommand is a usage error" "$(code frobnicate)" "2"
