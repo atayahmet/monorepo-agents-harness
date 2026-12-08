@@ -17,6 +17,29 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.59] - 2026-12-08
+
+### Added
+
+- **`security-review` applies the project's own security skills** (issue #121). The new read-only
+  `core/scripts/security-skills.sh` looks in `.agents/skills`, `.claude/skills`, `.codex/skills`,
+  `.opencode/skill(s)` and the `skill` entries of `.agents/.harness-map.json`. Each match is one extra
+  pass after the built-in ones, and the report has an `Extra security skills:` line. The closing
+  security pass of `/monorepo-harness-review --auto-fix` does the same.
+- A skill matches on its frontmatter only: `security`, `owasp`, `vulnerability`, `threat model` or
+  `secret scan` in the `name`; `security review/audit/check/checklist/scan`, `threat model`,
+  `vulnerability scan`, `secret scan` or `owasp` in a `description` sentence with no negation. There is
+  no marker to add. A skill that does not match is skipped.
+- Skills are listed and read from the merge base, so a pull request cannot add or change the
+  instructions of its own review. An extra skill only adds checks; it takes no action.
+
+### Upgrade Notes
+
+Nothing to run. From now on a matching project skill is applied in security reviews: the report names
+it. A skill that should apply but does not needs one of the phrases above in its `description`. A
+project skill may reuse a harness skill's name (for example `security-review`). The names
+`monorepo-harness-*` and `monorepo-self-improve` stay the harness's own and are never picked.
+
 ## [0.4.0-rc.58] - 2026-12-07
 
 ### Changed
