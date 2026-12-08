@@ -29,6 +29,8 @@ an installed bundle has no `changelogs/` directory.
 
 The upgrade also reconciles the project's root `AGENTS.md` against the new `core/root-AGENTS.md`
 (step 9). That step has its own consent gate, separate from the "Upgrade now?" consent in step 6.
+The root `REVIEW.md` has its own step (9.2): a script moves its marker, or proposes a change that
+needs its own approval.
 
 A successful upgrade ends with a short "What's new" summary (step 12). It covers every version in
 `installed < X ≤ latest` and is written from the clone's `CHANGELOG.md`, not from the changelog
@@ -115,6 +117,7 @@ prompts. So a release with no prompt is still covered.
    - Adapter(s) detected as installed (from step 4) that will be re-synced in step 7.5.
    - Root `AGENTS.md`: `<three-way merge from v<base> | adoption merge (no provenance marker) |
      already in sync | will be created>`.
+   - Root `REVIEW.md`: reconciled by script after the sync (step 9.2).
    - Manual follow-ups verbatim.
    - Reference the relevant `CHANGELOG.md` Upgrade Notes if present.
 
@@ -179,6 +182,23 @@ prompts. So a release with no prompt is still covered.
      your `AGENTS.md` against the fresh template and merge manually", drop that follow-up — it is
      already done here, and repeating it in step 11 is noise.
 
+9.2. **Reconcile the root `REVIEW.md`.** Run it after step 7, so it reads the new template:
+    ```bash
+    bash .agents/monorepo-agents-harness/core/scripts/reconcile-review-md.sh
+    ```
+    It prints one status. Act on it:
+    - `current`: nothing to do.
+    - `stamped`: only the marker on line 1 changed. Say so in the step 11 summary.
+    - `proposed`: `REVIEW.md` is untouched. With `conflicts=` above 0, first resolve the conflict
+      markers in `REVIEW.md.harness-proposed` (keep the project's own rules). Then show
+      `git diff --no-index REVIEW.md REVIEW.md.harness-proposed` (for a missing `REVIEW.md`, show the
+      proposal) and ask: **"Apply this change to REVIEW.md?"** On yes,
+      `mv REVIEW.md.harness-proposed REVIEW.md`. On no, keep both files and list the proposal in
+      step 11 — a decline does not fail the upgrade.
+    - `unmarked` or `symlink`: the harness does not write this file. Say so once.
+    - A non-zero exit wrote nothing. Report its message; do not edit the marker by hand to pass the
+      audit.
+
 9.5. **Audit before declaring success.** Steps 7, 7.5, and 9 are all agent-executed — do not trust
     that any of them completed just because no error surfaced. Run this *before* step 10 deletes the
     temporary clone it needs:
@@ -197,6 +217,7 @@ prompts. So a release with no prompt is still covered.
     - **`AGENTS.md` gap**: do **not** re-copy the file directly — that would destroy the user's
       customizations. Re-run step 9 (`agents-md-merge`) instead; if it was already declined on
       purpose, the `.harness-proposed` sibling makes this a non-issue in the first place.
+    - **`REVIEW.md` gap**: run step 9.2. Do not copy the template over the file.
     - **Workspace scaffold gap**: re-run `core/scripts/scaffold-workspace-agents.sh` (idempotent).
     - **Project-rules seed gap**: re-run `core/scripts/scaffold-project-agents.sh` (idempotent) —
       it (re)seeds any missing starter rule into `.agents/rules/` without touching the files the
@@ -242,6 +263,7 @@ prompts. So a release with no prompt is still covered.
     and confirm step 9.5's audit reported clean.
     If the `AGENTS.md` merge from step 9 was declined, list its proposal path and review command
     (`git diff --no-index AGENTS.md AGENTS.md.harness-proposed`) as the first follow-up.
+    Do the same for a declined `REVIEW.md.harness-proposed` from step 9.2.
     Always mention: old copies from this update were moved (not deleted) to `.agents/.harness-trash/`;
     purging it is optional and entirely the user's call —
     `bash .agents/monorepo-agents-harness/core/scripts/cleanup-harness-trash.sh` (add `--list` to

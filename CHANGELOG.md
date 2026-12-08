@@ -17,6 +17,29 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.64] - 2026-12-08
+
+### Added
+
+- **`core/scripts/reconcile-review-md.sh`** (issue #133): the update step that was missing for the
+  root `REVIEW.md`. It moves the version marker when nothing else has to change, and writes
+  `REVIEW.md.harness-proposed` when the template changed. `/monorepo-harness-update` runs it.
+
+### Fixed
+
+- **`agents-md-merge` reads a prerelease marker** such as `v0.4.0-rc.58` (issue #133). Before, the
+  base version came out empty, so the additive adoption merge ran instead of the three-way merge and
+  changes the template made to existing rules did not reach `AGENTS.md`.
+- **`audit-install.sh` no longer reports a `REVIEW.md` gap that no step could close.** A file with no
+  marker, or a symlink, is now a warning. A stale-marker gap names the command to run.
+- **`agents-md-merge` cleanup moves its scratch folder to `.agents/.harness-trash/`** instead of
+  `rm -rf` (issue #133).
+
+### Upgrade Notes
+
+- Run `reconcile-review-md.sh` once, and check `AGENTS.md` for rules that an earlier update left old.
+  Both are in `changelogs/version-0.4.0-rc.64.md`.
+
 ## [0.4.0-rc.63] - 2026-12-08
 
 ### Added

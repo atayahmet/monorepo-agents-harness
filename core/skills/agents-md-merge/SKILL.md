@@ -60,8 +60,8 @@ mkdir -p "$MERGE"
 # always diffs against exactly what core/scripts/install-harness.sh would have written.
 . .agents/monorepo-agents-harness/core/scripts/harness-common.sh
 
-BASE_VER="$(sed -n 's|^<!-- monorepo-agents-harness: root-AGENTS\.md v\([0-9][0-9.]*\) -->.*|\1|p' \
-  AGENTS.md 2>/dev/null | head -n1)"
+# The version on line 1, prerelease included (0.4.0-rc.58). Empty = no marker.
+BASE_VER="$(harness_marker_version AGENTS.md root-AGENTS.md)"
 ```
 
 Pick the mode:
@@ -261,11 +261,14 @@ re-offer the same merge from the same base. A decline never blocks or fails the 
 ### Step 9 — Clean up (always)
 
 ```bash
-rm -rf .agents/.harness-agents-md-merge
+. .agents/monorepo-agents-harness/core/scripts/harness-common.sh
+if [ -d .agents/.harness-agents-md-merge ]; then
+  TRASH="$(harness_trash_dir "$(pwd)")" && mv .agents/.harness-agents-md-merge "$TRASH/agents-md-merge-scratch"
+fi
 ```
 
-Unconditional, regardless of which mode ran or whether the user approved — one command the user can
-run, not a fire-and-forget step that can be half-run.
+Unconditional, regardless of which mode ran or whether the user approved. Move aside, never delete,
+so the step also works under a permission policy that blocks destructive commands.
 
 ## Edge cases
 

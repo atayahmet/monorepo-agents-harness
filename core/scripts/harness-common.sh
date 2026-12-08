@@ -54,6 +54,13 @@ harness_resolve_placeholders() {
   sed -e "s|{{PROJECT_NAME}}|$2|g" -e "s|{{MONOREPO_FRAMEWORK}}|$3|g" "$1"
 }
 
+# harness_marker_version <file> <template-name> — the version in the provenance marker on line 1,
+# prerelease suffix included (0.4.0-rc.58). Prints nothing when line 1 is not that template's marker.
+# <template-name> is root-AGENTS.md or root-REVIEW.md. Every reader of a marker uses this one (issue #133).
+harness_marker_version() {
+  sed -n "1s|^<!-- monorepo-agents-harness: $2 v\([0-9][0-9A-Za-z.+-]*\) -->.*|\1|p" "$1" 2>/dev/null
+}
+
 # SemVer precedence, prerelease-aware. Echoes -1 (a<b), 0 (a==b) or 1 (a>b).
 #
 # `sort -V` is NOT usable here: it orders 1.0.0 before 1.0.0-rc.0, the opposite of SemVer §11
