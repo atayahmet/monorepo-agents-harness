@@ -49,7 +49,7 @@ when you ask for it. A session that needs no worktree does nothing new, and the 
 | Subcommand | What it does |
 | --- | --- |
 | `path <slug>` | Prints the path. Writes nothing. |
-| `create <slug> [--base <ref>] [--branch <name>]` | Adds the worktree and prints its path. A new branch starts from `--base`, else the default branch (`origin/HEAD`, then `main`, then `master`), with no upstream. An existing branch is checked out: a local one, or one a remote has (as a local branch tracking it, by its full ref, so a same-name tag never wins); `--base` with it exits 2. A branch that several remotes have exits 2 unless `checkout.defaultRemote` names one of them, as in git. A branch already checked out in a harness worktree prints that path and changes nothing, so a re-run is safe; one checked out in the main checkout or an external worktree exits 1 and says where. Then it copies the files the project lists in `.agents/worktree-copy.txt`; `--setup` also runs the project's `.agents/worktree-setup.sh` (see [After `create`](#after-create)). stderr names the committed agent files that differ from the main checkout's (see [What an unreviewed branch controls](#what-an-unreviewed-branch-controls)). |
+| `create <slug> [--base <ref>] [--branch <name>] [--need <file>]... [--check]` | Adds the worktree and prints its path. A new branch starts from `--base`, else the default branch (`origin/HEAD`, then `main`, then `master`), with no upstream. An existing branch is checked out: a local one, or one a remote has (as a local branch tracking it, by its full ref, so a same-name tag never wins); `--base` with it exits 2. A branch that several remotes have exits 2 unless `checkout.defaultRemote` names one of them, as in git. A branch already checked out in a harness worktree prints that path and changes nothing, so a re-run is safe; one checked out in the main checkout exits 5 (also while a rebase or bisect of it is stopped there), one in an external worktree exits 1, and both say where. `--need <file>` names an input file of a stage: nothing is created (exit 1) unless the start ref, or the existing harness worktree, has it as this checkout does; a file this checkout lacks only has to be there. The reason lists files that are not committed apart from committed ones that are missing or different. Then it copies the files the project lists in `.agents/worktree-copy.txt`; `--setup` also runs the project's `.agents/worktree-setup.sh` (see [After `create`](#after-create)). stderr names the committed agent files that differ from the main checkout's (see [What an unreviewed branch controls](#what-an-unreviewed-branch-controls)). With `--check`, `create` only runs the refusals: it creates, copies and runs nothing. |
 | `setup <slug>` | Runs the copy step and the project's setup script again in an existing harness worktree (for example after a failed install) and prints its path. |
 | `list [--all]` | A tab-separated table: `kind slug branch state merged last_commit path`. `--all` adds `external` worktrees. |
 | `remove <slug> [--delete-branch] [--force]` | Removes one harness worktree after the safety checks below. |
@@ -71,10 +71,11 @@ Run the script from inside the repository. It works on the repository of the cur
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Done (or nothing to do). |
-| 1 | Refused: the script read the state and said no (for example, the branch is checked out in the main checkout). The reason is printed. |
+| 1 | Refused: the script read the state and said no (for example, an input file is not committed). The reason is printed. |
 | 2 | Bad call: unknown subcommand or option, invalid slug or branch, `--base` with an existing branch, a branch that several remotes have. |
 | 3 | Environment: not inside a git work tree, `HOME` unset, root not writable, root inside the repository. Fix the setup; `--force` never helps here. |
 | 4 | The worktree exists, but the copy or setup step failed (`create`, `setup`). stdout still prints the path; stderr says what failed. Fix the cause and run `setup <slug>`. |
+| 5 | The branch is checked out in the main checkout, so it gets no worktree. Nothing is created. |
 
 `list` columns:
 - `state`: `clean`, `dirty` (uncommitted or untracked files) or `missing` (the directory is gone but
@@ -224,7 +225,8 @@ command and never runs it. Claude Code [may move itself](#one-yes-on-claude-code
 
 #### One yes on Claude Code
 
-When a stage command needs a worktree, the agent first checks the stage's input files (below). Then it
+When a stage command needs a worktree, the agent first runs `create ... --check` with a `--need` for
+each of the stage's input files (below). Then it
 asks one question before the stage writes anything: create the worktree, move this session into it and
 continue the stage? After a yes it runs `create`,
 calls `EnterWorktree` with the printed path, and starts the stage again from its first step. Nothing is
@@ -233,9 +235,12 @@ stage; each stage still stops where it did.
 
 - **Input files are checked before anything is created.** A worktree holds what is committed at the
   ref it starts from: the branch when it exists, else `--base`, else the default branch, not the branch
-  you are on. When an intent, spec or plan the stage reads is missing there or differs from your copy
-  (also one you have not committed), the agent says which and creates nothing. Commit it on that ref,
-  or name a ref that has it.
+  you are on. When an intent, spec or plan the stage reads is missing there or differs from your copy,
+  `create` exits 1, creates nothing and names the files: the ones not committed apart from the
+  committed ones. Commit them on that ref, or name a ref that has them.
+- **The task branch is in the main checkout.** Git cannot give it a second checkout, so `--check` exits 5
+  and the agent does not offer a worktree. It asks once whether to continue the stage in the main
+  checkout. After a yes it stays on that branch and does not switch to the default branch.
 - After a no, the agent creates and writes nothing, and asks how you want to go on.
 - Claude Code shows its own permission prompt for this move, because the path is outside
   `.claude/worktrees/`. An allow rule did not skip it, and a run with nobody to answer is refused.

@@ -86,11 +86,20 @@ A {{MONOREPO_FRAMEWORK}}-managed monorepo with multiple workspaces under `apps/`
    works in the main checkout, or the current branch must stay untouched), create it with
    `bash .agents/monorepo-agents-harness/core/scripts/worktree.sh create <slug>` (or
    `/monorepo-harness-worktree create <slug>`). Name it after the task: its tracker key, else the task
-   slug; add `--branch <name>` when the project has a branch naming rule. Pass `--setup`, or run
+   slug; add `--branch <name>` when the project has a branch naming rule. When the task already has a
+   branch, in the main checkout or elsewhere, pass it with `--branch <name>`, or `create` starts a
+   second one; ask when you cannot tell. Pass `--setup`, or run
    `setup <slug>`, only when the developer asks for it: it runs the project's setup script. Settle
-   this before the stage's first write. First check that each input file of the stage (an intent,
-   spec or plan) is the same at the ref the worktree starts from: the branch when it exists, else
-   `--base`, else the default branch; if it is missing or differs there, create nothing and say so.
+   this before the stage's first write. Before you ask or create, run that `create` with one
+   `--need <file>` for each input file of the stage (an intent, spec or plan) and `--check`, which
+   creates nothing. It compares them with the ref the worktree starts from: the branch when it exists,
+   else `--base`, else the default branch. Go on only on exit 0:
+   - **Exit 5, the branch is checked out in the main checkout:** do not ask for a worktree. Ask once:
+     continue this stage in the main checkout? After a yes, work there on that branch and do not run
+     `sync-default-branch.sh`. The yes covers that one stage. After a no, write nothing. A session
+     elsewhere shows the developer the path and the move command first. Unattended, stop.
+   - **Any other exit:** create nothing, and report the reason and the files it names.
+
    The work goes in the path `create` prints, but your session does not follow it:
    - **Claude Code may move itself.** First ask one question: create the worktree, move this session
      into it and continue the current stage? After a yes, run `create`, call `EnterWorktree` with
@@ -99,8 +108,8 @@ A {{MONOREPO_FRAMEWORK}}-managed monorepo with multiple workspaces under `apps/`
      on. When the branch already existed, or `create` says agent files differ, or that it did not or
      could not compare them, ask again after the developer reviews the branch, and move only on a
      new yes.
-   - **`create` fails:** when it exits 1, 2 or 3 it prints no path: report its reason and stop. On
-     exit 4, show the path and the reasons and do not move.
+   - **`create` fails:** when it exits 1, 2 or 3 it prints no path: report its reason and stop (exit
+     5 is the main-checkout question above). On exit 4, show the path and the reasons and do not move.
    - **Any other agent, or a move that fails:** show the developer the printed path and the command
      that moves the session there (the docs below list it per agent), and run the task's stages only
      after the session is inside the worktree. That `EnterWorktree` call is the only move you make

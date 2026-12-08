@@ -149,6 +149,8 @@ included:
 - **No:** say in one line that you go on in the worktree.
 - **Do not run the check** when you moved this session into a worktree for the current stage: the
   developer has just chosen that worktree.
+- **Do not run it** either when the developer chose to continue this stage in the main checkout,
+  because the task branch is checked out there ("A task needs its own checkout" under "Edge cases").
 - **Nobody to answer** (an unattended run): in a worktree, go on there and say so; on exit 1 or 4,
   stop.
 - Never stash, discard, merge, rebase or reset to make the check pass.
@@ -162,7 +164,10 @@ create the directory and write `1_spec.md` — the "what": the contract and acce
 spec is written **before** the plan, matching the AI-native SDLC order (`intent → spec → plan`:
 Design precedes Build); `2_plan.md` (the "how") then builds against this spec in Phase 2.
 
-Through `/monorepo-harness-spec`, first apply "Start from the default branch" above.
+Settle the checkout first, before anything is written: when the task needs its own checkout, follow
+"A task needs its own checkout" under "Edge cases". Through `/monorepo-harness-spec`, then apply
+"Start from the default branch" above, unless that entry kept the stage in the main checkout or moved
+the session into a worktree.
 
 **Before writing it**, four checks:
 
@@ -446,18 +451,27 @@ review without the developer's choice. The reviews are report-only unless the de
   memory-gate when the verification plan is not `N/A`.
 - **A task needs its own checkout (a worktree)**: follow the root `AGENTS.md` gotcha "Worktrees go
   through the harness script". Create it with `bash <bundle>/core/scripts/worktree.sh create <slug>`
-  (the slug is the task's tracker key, else the task slug). Pass `--setup`, or run `setup <slug>`,
+  (the slug is the task's tracker key, else the task slug). When the task already has a branch, in
+  the main checkout or elsewhere, pass it with `--branch <name>`, or `create` starts a second one;
+  ask when you cannot tell. Pass `--setup`, or run `setup <slug>`,
   only when the developer asks for it. Settle this before the stage's first write, the session log
   and todo included. Your session does not follow `create`:
-  - **Check the files first, before you ask or create.** A worktree gets what is committed at the ref
-    it starts from, not your files: the branch itself when it exists, else `--base`, else the default
-    branch (the local branch, else `origin/`). For each input file of the stage (`<intent.md>`,
-    `1_spec.md`, `2_plan.md`) that your checkout has, run from the repository root:
-    `[ "$(git rev-parse -q --verify <ref>:<path>)" = "$(git hash-object <path>)" ]`. For a worktree
-    that already exists, compare with the file in it. A file your checkout does not have only has to
-    be there. If one is missing or differs, create nothing, and say which file and which ref. Go on
-    when the developer has committed it there, names a ref that has it, or says the copy at the ref
-    is the one to use.
+  - **Check first, before you ask or create.** Run the `create` you plan to run with one
+    `--need <file>` for each input file of the stage (`<intent.md>`, `1_spec.md`, `2_plan.md`) and
+    `--check`, which creates nothing. A worktree gets what is committed at the ref it starts from, not
+    your files: the branch itself when it exists, else `--base`, else the default branch (the local
+    branch, else `origin/`). For a worktree that already exists, the files in it count.
+    - **Exit 0:** go on.
+    - **Exit 5, the branch is checked out in the main checkout:** git cannot give it a worktree, so do
+      not ask for one. Ask once: continue this stage command in the main checkout? Name the files the
+      script lists as not committed. After a yes, work there on that branch, and do not run
+      `sync-default-branch.sh`, which would switch away from it. The yes covers that one stage. After
+      a no, write nothing. A session that is not in the main checkout shows the developer its path and
+      the move command, and runs no stage until it is there. In an unattended run, stop.
+    - **Any other exit:** create nothing, and report the reason. It names the files that are not
+      committed apart from the ones that differ, and the ref. Go on when the developer has committed
+      them there, names a ref that has them, or says the copy at the ref is the one to use (then drop
+      that `--need`).
   - **Claude Code may move itself.** First ask one question: create `<slug>` (branch `<name>`), move
     this session into it and continue this stage command? After a yes, run `create`, call
     `EnterWorktree` with `path` set to the printed path (never `name`), then start the stage again
@@ -467,8 +481,8 @@ review without the developer's choice. The reviews are report-only unless the de
   - **Ask again before the move** when the branch already existed before this `create`, or `create`
     says agent files differ, or that it did not or could not compare them. Show those lines, ask
     again after the developer reviews the branch, and move only on a new yes.
-  - **`create` fails:** when it exits 1, 2 or 3 it prints no path: report its reason and stop. On
-    exit 4, show the path and the reasons and do not move.
+  - **`create` fails:** when it exits 1, 2 or 3 it prints no path: report its reason and stop (exit 5
+    is the main-checkout question above). On exit 4, show the path and the reasons and do not move.
   - **After the move**, read the worktree's root and workspace `AGENTS.md`: the instructions you
     already have are those of the checkout you started in. A file the developer named is read at the
     same repo-relative path in the worktree. If it is not there, stop and say so; never copy it from

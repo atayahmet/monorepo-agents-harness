@@ -361,14 +361,15 @@ done
 
 # PR #126 review: input files are compared before anything is created, a no writes nothing, a failed
 # create never moves, and an existing branch needs a second yes.
-for w in "input file of the stage" "if it is missing or differs there, create nothing and say so" \
+for w in "input file of the stage" "\`--need <file>\`" "\`--check\`" \
          "After a no, create nothing and write nothing" "the branch already existed" \
          "exits 1, 2 or 3 it prints no path" "exit 4, show the path and the reasons and do not move"; do
   says "root AGENTS.md Gotcha 9 (review): $w" "$g9" "$w"
 done
-for w in "input file of the stage" "git rev-parse -q --verify <ref>:<path>" "git hash-object <path>" \
-         "local branch, else \`origin/\`" "For a worktree that already exists, compare with the file in it" \
-         "create nothing, and say which file and which ref" "After a no, create nothing and write nothing" \
+for w in "input file of the stage" "\`--need <file>\`" "\`--check\`" \
+         "local branch, else \`origin/\`" "For a worktree that already exists, the files in it count" \
+         "names the files that are not committed apart from the ones that differ" \
+         "After a no, create nothing and write nothing" \
          "the branch already existed" "exits 1, 2 or 3 it prints no path" \
          "exit 4, show the path and the reasons and do not move"; do
   says "agent-workflow Edge cases (review): $w" "$edge" "$w"
@@ -377,11 +378,50 @@ for w in "A branch that already existed needs the same" "do not move there"; do
   says "entry body (review): $w" "$nb" "$w"
 done
 for w in "before anything is created" "default branch" "After a no" "branch already existed" \
-         "exits 1, 2 or 3" "does not move"; do
+         "exits 1, 2 or 3" "does not move" "--check" "exits 5"; do
   says "docs one yes (review): $w" "$move" "$w"
 done
 saysn "docs: no 'not committed is not there' claim" "$all" "One that is not committed is not there"
 saysn "agent-workflow Edge cases: a failed create shows no made-up path" "$edge" "\`create\` exits non-zero"
+
+# Issue #129: the branch in the main checkout gets one question and no worktree, and the stage entry
+# points settle the checkout before their first write.
+for w in "Exit 5" "checked out in the main checkout" "continue this stage" \
+         "do not run \`sync-default-branch.sh\`"; do
+  says "root AGENTS.md Gotcha 9 (#129): $w" "$g9" "$w"
+  says "agent-workflow Edge cases (#129): $w" "$edge" "$w"
+done
+for w in "\`--check\`" "\`--need <file>\`" "Exit 5"; do
+  says "entry body (#129): $w" "$nb" "$w"
+done
+for w in "| 5 |" "--need <file>" "--check"; do
+  says "docs/worktrees.md (#129): $w" "$d" "$w"
+done
+says "--help (#129): exit 5" "$(bash "$SCRIPT" --help 2>/dev/null | sed 's/^#//' | norm)" \
+     "5 the branch is checked out in the main checkout"
+# at <file> <fixed text> - the line number of the first match, or nothing.
+at() { grep -nF -- "$2" "$1" | head -n1 | cut -d: -f1; }
+before() { if [ -n "$2" ] && [ -n "$3" ] && [ "$2" -lt "$3" ]; then ok "$1"; else bad "$1" "settle at line '$2', first write at '$3'"; fi; }
+for a in "claude-code/.claude/commands/%s.md" "opencode/.opencode/commands/%s.md" "codex/.agents/skills/%s/SKILL.md"; do
+  for pair in "spec|sync-default-branch.sh" "plan|check-spec" "build|mark-build"; do
+    # shellcheck disable=SC2059
+    f="$REPO/adapters/$(printf "$a" "monorepo-harness-${pair%%|*}")"
+    says "${f#"$REPO"/} (#129): settles the checkout" "$(norm < "$f")" "Settle the checkout before anything is written"
+    before "${f#"$REPO"/} (#129): before it goes on" "$(at "$f" "Settle the checkout")" "$(at "$f" "${pair#*|}")"
+  done
+done
+says "agent-workflow Phase 1 (#129): settle the checkout first" \
+     "$(awk '/^## Phase 1 / {on=1; next} on && /^## / {exit} on {print}' "$REPO/core/skills/agent-workflow/SKILL.md" | norm)" \
+     "Settle the checkout first"
+
+# Issue #129 review: the rules pass an existing task branch to create, and the docs table does not read
+# as if --check copied files.
+for w in "When the task already has a branch" "or \`create\` starts a second one"; do
+  says "root AGENTS.md Gotcha 9 (#129 review): $w" "$g9" "$w"
+  says "agent-workflow Edge cases (#129 review): $w" "$edge" "$w"
+done
+saysn "docs create row (#129 review): --check is not followed by the copy step" "$d" \
+      "\`--check\` runs the refusals and creates nothing. Then it copies"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

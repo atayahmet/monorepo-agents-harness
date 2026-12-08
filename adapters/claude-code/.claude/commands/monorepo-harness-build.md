@@ -7,6 +7,9 @@ Follow the shared instructions in
 `.agents/monorepo-agents-harness/core/skills/agent-workflow/SKILL.md` exactly, and gate with
 `core/scripts/task-state.sh`:
 
+0. Settle the checkout before anything is written, the session log and todo included: when the task
+   needs its own checkout (a worktree), follow the skill's "A task needs its own checkout" entry under
+   "Edge cases" first.
 1. Resolve the plan path the user typed after the command: `/monorepo-harness-build <2_plan.md>`.
 2. Run `bash .agents/monorepo-agents-harness/core/scripts/task-state.sh check-chain <2_plan.md>`. If
    it exits non-zero, do **not** start; report the reason and stop.

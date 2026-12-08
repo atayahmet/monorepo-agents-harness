@@ -235,7 +235,7 @@ is   "a re-run changes no worktree record" "$(git -C "$R1" worktree list --porce
 # Only a harness worktree is a re-run; a branch in the main checkout or an external worktree is
 # refused, so the agent never sends the developer to the checkout they are in (review round 3).
 wt "$R1" create mainline --branch main
-is   "a branch checked out in the main checkout is refused" "$RC" 1
+is   "a branch checked out in the main checkout is refused with its own code" "$RC" 5
 is   "and prints no path" "$OUT" ""
 says "the refusal says where it is checked out" "$ERR" "$R1P"
 wt "$R1" create ext-x --branch ext1
@@ -1609,6 +1609,175 @@ wt "$S108" create m-one
 is    "#108 AC1: a re-run exits 0" "$RC" 0
 is    "#108 AC4: a re-run prints the path alone" "$OUT" "$P108"
 says  "#108 AC1: a re-run says it too" "$ERR" "your session stays where it is"
+
+echo "Issue #129 — a branch in the main checkout, and the stage input files"
+S129="$TMP/s129/proj"; mkdir -p "$TMP/s129"; new_repo "$S129"; ID129="$(repo_id "$S129")"
+S129P="$(cd "$S129" && pwd -P)"
+commit "$S129" task/1_spec.md "spec v1"
+git -C "$S129" switch -q -c feat/task
+put "$S129" task/2_plan.md "plan, not committed"
+wt "$S129" create t1 --branch feat/task --need task/2_plan.md
+is    "#129 AC1: the task branch in the main checkout exits 5" "$RC" 5
+is    "#129 AC1: it prints no path" "$OUT" ""
+says  "#129 AC1: it gives the reason" "$ERR" "checked out in the main checkout at $S129P"
+says  "#129 AC1: it says nothing was created" "$ERR" "nothing created"
+says  "#129 AC2: it names the input as not committed" "$ERR" "not committed:"
+says  "#129 AC2: with its path" "$ERR" "task/2_plan.md"
+saysn "#129 AC2: and not as different" "$ERR" "different"
+check "#129 AC1: no worktree directory" test ! -e "$ROOTP/$ID129/t1"
+checkn "#129 AC1: no worktree record" listed "$S129" "$ROOTP/$ID129/t1"
+wt "$S129" create t1 --branch feat/task --check
+is    "#129: --check gives the same exit 5" "$RC" 5
+
+git -C "$S129" switch -q main
+rm -f "$S129/task/2_plan.md"
+
+# A new branch starts from main.
+put "$S129" task/2_plan.md "plan, not committed"
+wt "$S129" create n1 --need task/1_spec.md --need task/2_plan.md
+is    "#129 AC2: an untracked input is refused" "$RC" 1
+says  "#129 AC2: as not committed" "$ERR" "not committed:"
+says  "#129 AC2: naming it" "$ERR" "task/2_plan.md"
+saysn "#129 AC2: not as different" "$ERR" "different"
+saysn "#129 AC2: a matching input is not named" "$ERR" "task/1_spec.md"
+check "#129 AC2: nothing created" test ! -e "$ROOTP/$ID129/n1"
+checkn "#129 AC2: no branch" has_branch "$S129" n1
+rm -f "$S129/task/2_plan.md"
+
+put "$S129" task/1_spec.md "spec v2, not committed"
+wt "$S129" create n2 --need task/1_spec.md
+is    "#129 AC2: a modified input is refused" "$RC" 1
+says  "#129 AC2: as not committed (modified)" "$ERR" "not committed:"
+saysn "#129 AC2: not as different (modified)" "$ERR" "different"
+git -C "$S129" add task/1_spec.md
+wt "$S129" create n2 --need task/1_spec.md
+is    "#129: a staged input is not committed either" "$RC" 1
+says  "#129: and says so" "$ERR" "not committed:"
+git -C "$S129" reset -q --hard
+
+git -C "$S129" switch -q -c other
+commit "$S129" task/1_spec.md "spec v3"
+commit "$S129" task/2_plan.md "plan on other"
+wt "$S129" create n3 --need task/1_spec.md --need task/2_plan.md
+is    "#129: committed inputs that differ at the start ref are refused" "$RC" 1
+says  "#129: as committed but missing or different, naming the ref" "$ERR" "committed here, but missing or different at main:"
+saysn "#129: not as uncommitted" "$ERR" "not committed:"
+says  "#129: the changed file" "$ERR" "task/1_spec.md"
+says  "#129: the missing file" "$ERR" "task/2_plan.md"
+put "$S129" task/new.md draft
+wt "$S129" create n3 --need task/1_spec.md --need task/new.md
+says  "#129: both groups at once (not committed)" "$ERR" "not committed:"
+says  "#129: both groups at once (different)" "$ERR" "different at main:"
+rm -f "$S129/task/new.md"
+wt "$S129" create n3 --base other --need task/1_spec.md --need task/2_plan.md
+is    "#129: a --base that has the inputs passes" "$RC" 0
+git -C "$S129" switch -q main
+wt "$S129" create n4 --branch other --need task/1_spec.md
+is    "#129: an existing branch is the start ref" "$RC" 1
+wt "$S129" create n5 --need task/2_plan.md
+is    "#129: a file neither here nor at the ref is refused" "$RC" 1
+says  "#129: and says so" "$ERR" "not in this checkout, and not at main:"
+wt "$S129/task" create n6 --need 1_spec.md
+is    "#129: a path relative to a subfolder passes" "$RC" 0
+
+wt "$S129" create c1 --need task/1_spec.md --check
+is    "#129: --check on a good call exits 0" "$RC" 0
+is    "#129: --check prints the path create would use" "$OUT" "$ROOTP/$ID129/c1"
+says  "#129: --check says nothing was created" "$ERR" "nothing created"
+check "#129: --check creates no directory" test ! -e "$ROOTP/$ID129/c1"
+checkn "#129: --check creates no branch" has_branch "$S129" c1
+checkn "#129: --check records no base" git -C "$S129" config --get branch.c1.harnessBase
+
+# A harness worktree that exists: the files in it count.
+wt "$S129" create n6 --need task/1_spec.md --check
+is    "#129: a re-run with the same input passes" "$RC" 0
+put "$S129" task/1_spec.md "spec v4"
+wt "$S129" create n6 --need task/1_spec.md
+is    "#129: a re-run with an input that differs is refused" "$RC" 1
+says  "#129: as not committed (re-run)" "$ERR" "not committed:"
+git -C "$S129" reset -q --hard
+
+wt "$S129" create n7 --need;                 is "#129: --need without a file is a bad call" "$RC" 2
+wt "$S129" create n7 --need task;            is "#129: --need with a folder is a bad call" "$RC" 2
+put "$TMP/s129" outside.md x
+wt "$S129" create n7 --need ../outside.md;   is "#129: --need outside the checkout is a bad call" "$RC" 2
+
+echo "Issue #129 review — the gaps in the first build"
+V="$TMP/v129/proj"; mkdir -p "$TMP/v129"; new_repo "$V"; IDV="$(repo_id "$V")"
+commit "$V" task/1_spec.md "spec v1"
+
+# 1. A new branch while the main checkout is on another one: --check says so.
+git -C "$V" switch -q -c feat/task
+wt "$V" create issue-9 --check
+is    "review 1: --check still passes" "$RC" 0
+says  "review 1: it names the main checkout's branch" "$ERR" "the main checkout is on feat/task: if that is this task's branch, pass --branch feat/task"
+git -C "$V" switch -q main
+wt "$V" create issue-9 --check
+saysn "review 1: no hint on the default branch" "$ERR" "if that is this task's branch"
+
+# 2. An input git cannot read is a finding, never "absent".
+git -C "$V" config filter.boom.clean false
+git -C "$V" config filter.boom.required true
+printf 'task/1_spec.md filter=boom\n' > "$V/.git/info/attributes"
+put "$V" task/1_spec.md "spec changed"
+wt "$V" create r2 --need task/1_spec.md --check
+is    "review 2: an unreadable input is refused" "$RC" 1
+says  "review 2: and said so" "$ERR" "could not be read:"
+says  "review 2: naming it" "$ERR" "task/1_spec.md"
+rm -f "$V/.git/info/attributes"; git -C "$V" reset -q --hard
+
+# 3. A rebase or a bisect holds the branch although HEAD is detached.
+git -C "$V" switch -q -c feat/rebase
+commit "$V" r.txt one
+GIT_SEQUENCE_EDITOR='sed -i.bak -e "1s/^pick/edit/"' git -C "$V" rebase -q -i main >/dev/null 2>&1
+wt "$V" create r3 --branch feat/rebase --check
+is    "review 3: a branch being rebased in the main checkout exits 5" "$RC" 5
+says  "review 3: it says why" "$ERR" "a rebase or bisect of it is in progress there"
+wt "$V" create r3 --branch feat/rebase
+is    "review 3: the real create agrees" "$RC" 5
+git -C "$V" rebase --abort; git -C "$V" switch -q main
+git -C "$V" switch -q -c feat/bisect
+commit "$V" b.txt one; commit "$V" b.txt two
+git -C "$V" bisect start -q >/dev/null 2>&1; git -C "$V" bisect bad >/dev/null 2>&1; git -C "$V" bisect good main >/dev/null 2>&1
+wt "$V" create r3 --branch feat/bisect --check
+is    "review 3: a branch being bisected exits 5" "$RC" 5
+git -C "$V" bisect reset -q >/dev/null 2>&1; git -C "$V" switch -q main
+
+# 4. --check sees a root it cannot use, and still writes nothing.
+put "$TMP/v129" rootfile x
+ENVX=(HARNESS_WORKTREE_ROOT="$TMP/v129/rootfile")
+wt "$V" create r4 --check
+is    "review 4: --check on an unusable root exits 3" "$RC" 3
+ENVX=(HARNESS_WORKTREE_ROOT="$TMP/v129/freshroot")
+wt "$V" create r4 --check
+is    "review 4: a root that does not exist yet passes" "$RC" 0
+check "review 4: and is not created" test ! -e "$TMP/v129/freshroot"
+ENVX=()
+
+# 5. A symlinked input: the link and its target both count.
+put "$V" task/real.md target
+ln -s real.md "$V/task/link.md"
+git -C "$V" add -A; git -C "$V" commit -qm link
+wt "$V" create r5 --need task/link.md --check
+is    "review 5: a committed, unchanged symlink passes" "$RC" 0
+put "$V" task/real.md "target changed"
+wt "$V" create r5 --need task/link.md --check
+is    "review 5: a changed target is refused" "$RC" 1
+says  "review 5: naming the target" "$ERR" "task/real.md"
+git -C "$V" reset -q --hard
+ln -sf 1_spec.md "$V/task/link.md"
+wt "$V" create r5 --need task/link.md --check
+is    "review 5: a retargeted link is refused" "$RC" 1
+says  "review 5: naming the link" "$ERR" "task/link.md"
+git -C "$V" reset -q --hard
+
+# 6. --check on a worktree that exists says it only checked.
+wt "$V" create r6
+wt "$V" create r6 --check
+is    "review 6: exits 0" "$RC" 0
+is    "review 6: prints the path" "$OUT" "$ROOTP/$IDV/r6"
+says  "review 6: says it only checked" "$ERR" "check only"
+saysn "review 6: asks for no move" "$ERR" "your session stays where it is"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

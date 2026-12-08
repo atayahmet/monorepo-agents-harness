@@ -10,13 +10,17 @@
 #
 # Subcommands (run from anywhere inside the project's git repo):
 #   path <slug>                                  print the path; writes nothing
-#   create <slug> [--base <ref>] [--branch <b>] [--setup]
+#   create <slug> [--base <ref>] [--branch <b>] [--setup] [--need <file>]... [--check]
 #                                                add the worktree and print its path (new branch from
 #                                                --base or the default branch, or an existing branch),
 #                                                then copy the files .agents/worktree-copy.txt lists;
 #                                                --setup also runs .agents/worktree-setup.sh there;
 #                                                names on stderr the committed agent files that
 #                                                differ from the main checkout's (also on a re-run)
+#                                                --need <file>: an input file of the stage; create
+#                                                nothing unless the start ref (or the existing
+#                                                harness worktree) has it as this checkout does
+#                                                --check: run the refusals and create nothing
 #   setup <slug>                                 run the copy and setup steps again in a harness
 #                                                worktree and print its path
 #   list [--all]                                 table: kind slug branch state merged last_commit path
@@ -56,7 +60,8 @@
 #
 # Exit codes: 0 done, 1 refused (reason printed), 2 bad call, 3 environment (not inside a git work
 # tree, HOME unset, root not writable, root inside the repository), 4 the worktree exists but the
-# copy or setup step failed (create and setup still print its path).
+# copy or setup step failed (create and setup still print its path), 5 the branch is checked out in
+# the main checkout, so it gets no worktree (nothing created).
 set -uo pipefail
 # The caller's locale and lock settings, given back to the project's setup script: it runs the
 # project's own tools, not this script's parsing.
@@ -493,6 +498,22 @@ checked_out() {
   return 1
 }
 
+# held_by_op <branch> - the index of the worktree where a rebase or bisect of <branch> is stopped, or
+# nothing. HEAD is detached then, so checked_out does not see it, and `git worktree add` still refuses.
+held_by_op() {
+  local i=0 f p v
+  while [ "$i" -lt "$WT_N" ]; do
+    for f in rebase-merge/head-name rebase-apply/head-name BISECT_START; do
+      p="$(git -C "${WT_PHYS[i]}" rev-parse --git-path "$f" 2>/dev/null)" || continue
+      case "$p" in /*) ;; *) p="${WT_PHYS[i]}/$p" ;; esac
+      [ -f "$p" ] && IFS= read -r v < "$p" || continue
+      [ "${v#refs/heads/}" = "$1" ] && { printf '%s' "$i"; return 0; }
+    done
+    i=$((i+1))
+  done
+  return 1
+}
+
 # harness_index <slug> - the worktree index registered at <root>/<repo-id>/<slug>, or nothing.
 harness_index() {
   local i=1
@@ -761,11 +782,86 @@ add_new_branch() {
   return 1
 }
 
+# input_path <file> - INPUT_REL: the path from the repository root of a --need file of this checkout. The
+# file itself may be absent here.
+input_path() {
+  local f="$1" dir top
+  [ ! -d "$f" ] || die 2 "--need takes a file, got a folder: $f"
+  dir="$(dirname -- "$f")"
+  if [ -d "$dir" ]; then
+    top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && [ "$top" -ef "$TOP" ] \
+      || die 2 "--need: not inside this checkout: $f"
+    INPUT_REL="$(git -C "$dir" rev-parse --show-prefix)$(basename -- "$f")"
+  else
+    case "/$f/" in //*|*/../*) die 2 "--need: not inside this checkout: $f" ;; esac
+    INPUT_REL="$(git rev-parse --show-prefix)${f#./}"
+  fi
+}
+
+# input_hash <checkout> <rel> - the blob id git would store for a file there; a symlink is its target
+# text. Prints nothing for a file that is not there; fails when git cannot read one that is.
+input_hash() {
+  if [ -L "$1/$2" ]; then printf '%s' "$(readlink "$1/$2")" | git -C "$1" hash-object --stdin
+  elif [ -f "$1/$2" ]; then git -C "$1" hash-object -- "$2"
+  fi
+}
+
+# check_inputs <ref> <worktree> <file>... - compare each --need file of this checkout with <worktree>'s
+# copy, or with <ref> when <worktree> is empty. A symlink counts twice: the link and, inside this
+# checkout, its target. Sets IN_DIRTY (differs, and not committed here), IN_DIFF (differs, committed
+# here), IN_ABSENT (neither here nor there) and IN_UNREAD (git cannot read it), one path per line.
+check_inputs() {
+  local ref="$1" wt="$2" here there t
+  shift 2
+  IN_DIRTY=""; IN_DIFF=""; IN_ABSENT=""; IN_UNREAD=""
+  while [ $# -gt 0 ]; do
+    input_path "$1"; shift
+    # -f follows the link, so a cycle of links is never queued.
+    if [ -L "$TOP/$INPUT_REL" ] && [ -f "$TOP/$INPUT_REL" ]; then
+      t="$(readlink "$TOP/$INPUT_REL")"
+      case "$t" in /*) ;; *) t="$(dirname "$TOP/$INPUT_REL")/$t" ;; esac
+      t="$(phys "$(dirname "$t")")/$(basename "$t")"
+      case "$t" in "$TOP"/*) set -- "$t" "$@" ;; esac
+    fi
+    there=""
+    here="$(input_hash "$TOP" "$INPUT_REL")" || { IN_UNREAD="$IN_UNREAD$INPUT_REL"$'\n'; continue; }
+    if [ -z "$wt" ]; then there="$(git -C "$TOP" rev-parse -q --verify "$ref:$INPUT_REL")"
+    else there="$(input_hash "$wt" "$INPUT_REL")" || there=""
+    fi
+    if [ -z "$here" ]; then
+      [ -n "$there" ] || IN_ABSENT="$IN_ABSENT$INPUT_REL"$'\n'
+    elif [ "$here" != "$there" ]; then
+      if [ "$(git -C "$TOP" rev-parse -q --verify "HEAD:$INPUT_REL")" = "$here" ]; then IN_DIFF="$IN_DIFF$INPUT_REL"$'\n'
+      else IN_DIRTY="$IN_DIRTY$INPUT_REL"$'\n'
+      fi
+    fi
+  done
+}
+
+# report_inputs <where> - name what check_inputs found, each kind apart. False when it found nothing.
+report_inputs() {
+  [ -n "$IN_DIRTY$IN_DIFF$IN_ABSENT$IN_UNREAD" ] || return 1
+  if [ -n "$IN_UNREAD" ]; then note "could not be read:"; indent "${IN_UNREAD%?}"; fi
+  if [ -n "$IN_DIRTY" ]; then note "not committed:"; indent "${IN_DIRTY%?}"; fi
+  if [ -n "$IN_DIFF" ]; then note "committed here, but missing or different at $1:"; indent "${IN_DIFF%?}"; fi
+  if [ -n "$IN_ABSENT" ]; then note "not in this checkout, and not at $1:"; indent "${IN_ABSENT%?}"; fi
+  return 0
+}
+
+# root_usable - true when BASE_DIR is, or can be made, a writable folder. Writes nothing.
+root_usable() {
+  local d="$BASE_DIR"
+  while [ ! -e "$d" ] && [ -n "$d" ]; do d="${d%/*}"; done
+  [ -d "${d:-/}" ] && [ -w "${d:-/}" ]
+}
+
 cmd_create() {
   local slug="" have=0 base="" branch="" p i r remotes="" remote="" mode=new base_ref="" base_name="" full dr
-  local setup=0
+  local setup=0 dry_run=0 start_ref="" need_files=()
   while [ $# -gt 0 ]; do
     case "$1" in
+      --need)   [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--need needs a <file>"; need_files[${#need_files[@]}]="$2"; shift 2 ;;
+      --check)  dry_run=1; shift ;;
       --base)   [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--base needs a <ref>"; base="$2"; shift 2 ;;
       --branch) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--branch needs a <name>"; branch="$2"; shift 2 ;;
       --setup)  setup=1; shift ;;
@@ -774,7 +870,7 @@ cmd_create() {
                 slug="$1"; have=1; shift ;;
     esac
   done
-  [ "$have" = 1 ] || die 2 "create needs a <slug> (usage: worktree.sh create <slug> [--base <ref>] [--branch <name>] [--setup])"
+  [ "$have" = 1 ] || die 2 "create needs a <slug> (usage: worktree.sh create <slug> [--base <ref>] [--branch <name>] [--setup] [--need <file>]... [--check])"
   check_slug "$slug"
   [ "$branch" != "" ] || branch="$slug"
   check_branch "$branch"
@@ -782,12 +878,26 @@ cmd_create() {
   p="$BASE_DIR/$slug"
 
   # 1. The branch is checked out already. In a harness worktree, a re-run: print that path and change
-  #    nothing. Anywhere else (the main checkout, an external worktree) refuse: git checks a branch
-  #    out in one place only, and printing that path would send the developer where they already are.
-  if i="$(checked_out "$branch")"; then
+  #    nothing. Anywhere else refuse: git checks a branch out in one place only, and printing that
+  #    path would send the developer where they already are. The main checkout has its own code, 5:
+  #    the stage can go on there (issue #129).
+  r=""
+  if ! i="$(checked_out "$branch")" && i="$(held_by_op "$branch")"; then
+    r=" (a rebase or bisect of it is in progress there)"
+  fi
+  if [ -n "$i" ]; then
     if [ "${WT_PHYS[i]%/*}" = "$BASE_DIR" ]; then
       [ -d "${WT_PHYS[i]}" ] \
         || die 1 "branch $branch is checked out at ${WT_PHYS[i]}, which no longer exists: run 'worktree.sh remove ${WT_PHYS[i]##*/}' or 'worktree.sh prune' first"
+      check_inputs "" "${WT_PHYS[i]}" ${need_files[@]+"${need_files[@]}"}
+      ! report_inputs "${WT_PHYS[i]}" \
+        || die 1 "refused: the worktree at ${WT_PHYS[i]} does not have these input files as this checkout does; nothing created"
+      if [ "$dry_run" = 1 ]; then
+        note "check only, nothing created: branch $branch already has a worktree at ${WT_PHYS[i]}"
+        agent_note "${WT_PHYS[i]}"
+        printf '%s\n' "${WT_PHYS[i]}"
+        return 0
+      fi
       note "branch $branch is already checked out at ${WT_PHYS[i]}; nothing created${base:+ (--base $base not used)}"
       [ "$setup" = 0 ] || note "--setup not used: a re-run of create changes nothing"
       if untrusted_main; then
@@ -802,9 +912,13 @@ cmd_create() {
     fi
     [ -d "${WT_PHYS[i]}" ] \
       || die 1 "branch $branch is checked out at ${WT_PHYS[i]}, which no longer exists and is not a harness worktree: drop its record with 'git worktree remove ${WT_PHYS[i]}' first"
-    if [ "$i" = 0 ]; then r="the main checkout at ${WT_PHYS[i]}"
-    else r="the worktree at ${WT_PHYS[i]}, which the harness did not create"; fi
-    die 1 "branch $branch is checked out in $r, and git checks a branch out in one place only: work there, switch that checkout to another branch, or pass --branch <new-name>"
+    if [ "$i" = 0 ]; then r="the main checkout at ${WT_PHYS[i]}$r"
+    else r="the worktree at ${WT_PHYS[i]}, which the harness did not create$r"; fi
+    note "branch $branch is checked out in $r, and git checks a branch out in one place only; nothing created. Work there, switch that checkout to another branch, or pass --branch <new-name>"
+    check_inputs "refs/heads/$branch" "" ${need_files[@]+"${need_files[@]}"}
+    report_inputs "$branch"
+    [ "$i" = 0 ] && exit 5
+    exit 1
   fi
   # 2. Something else is at the target path, or git still has a record for it.
   i=0
@@ -868,10 +982,34 @@ cmd_create() {
     fi
   fi
 
+  # The stage's input files must be at the ref the worktree starts from (issue #129).
+  case "$mode" in
+    local)  start_ref="refs/heads/$branch" ;;
+    remote) start_ref="refs/remotes/$remote/$branch" ;;
+    new)    start_ref="$base_ref" ;;
+  esac
+  check_inputs "$start_ref" "" ${need_files[@]+"${need_files[@]}"}
+  ! report_inputs "$(short_ref "$start_ref")" \
+    || die 1 "refused: the worktree would start from $(short_ref "$start_ref"), which does not have these input files as this checkout does; nothing created"
+
   # The project's post-create files are checked before anything is created: a copy-list entry that
   # leaves the repository, or --setup without an executable setup script, exits 1 here.
   load_copy_list
   [ "$setup" = 0 ] || need_setup_script
+  if [ "$dry_run" = 1 ]; then
+    if [ "$mode" = new ]; then r="a new branch $branch from $(short_ref "$start_ref")"
+    else r="the existing branch $branch"; fi
+    root_usable \
+      || die 3 "cannot create the worktree root $ROOT: set HARNESS_WORKTREE_ROOT to a writable, persistent directory"
+    note "check only, nothing created: the worktree would hold $r"
+    # A new branch while the main checkout is on another one is often a task that has a branch.
+    if [ "$mode" = new ] && [ "${WT_BARE[0]:-0}" = 0 ] && [ -n "${WT_BRANCH[0]}" ] \
+       && [ "${WT_BRANCH[0]}" != "$(default_branch)" ]; then
+      note "the main checkout is on ${WT_BRANCH[0]}: if that is this task's branch, pass --branch ${WT_BRANCH[0]}"
+    fi
+    printf '%s\n' "$p"
+    return 0
+  fi
 
   # 3. The root.
   { mkdir -p "$BASE_DIR" 2>/dev/null && [ -w "$BASE_DIR" ]; } \

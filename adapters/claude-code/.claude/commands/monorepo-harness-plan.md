@@ -7,6 +7,9 @@ Follow the shared instructions in
 `.agents/monorepo-agents-harness/core/skills/agent-workflow/SKILL.md` exactly (Phase 2), and gate
 with `core/scripts/task-state.sh`:
 
+0. Settle the checkout before anything is written, the session log and todo included: when the task
+   needs its own checkout (a worktree), follow the skill's "A task needs its own checkout" entry under
+   "Edge cases" first.
 1. Resolve the spec path the user typed after the command:
    `/monorepo-harness-plan <spec.md> [--no-plan-mode]`. Accept `--no-plan-mode` in any position after
    the command name (before or after the spec path); the non-flag argument is the spec path.
