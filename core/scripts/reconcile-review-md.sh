@@ -17,17 +17,19 @@
 #   unmarked   no marker on line 1: your own file, left alone
 #   symlink    REVIEW.md is a link, left alone
 #
-# Exit codes: 0 = one of the statuses above, 1 = the old template could not be read or a write failed
+# Exit codes: 0 = one of the statuses above, 1 = a template could not be read or a write failed
 # (REVIEW.md untouched), 2 = usage error. HARNESS_UPSTREAM overrides where old tags are read from.
-# Nothing is deleted: working files go to .agents/.harness-trash/. Dependencies: git + coreutils.
+# No file of yours is deleted: a proposal that gets replaced is moved to .agents/.harness-trash/.
+# Scratch files live in a temporary folder outside the project. Dependencies: git + coreutils.
 set -u
+export LC_ALL=C   # REVIEW.md is bytes here: in a UTF-8 locale the BSD tools stop at an invalid one
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$SCRIPT_DIR/harness-common.sh"
 
 case "${1:-}" in
   '') ;;
-  -h|--help) sed -n '3,24p' "$0"; exit 0 ;;
+  -h|--help) awk 'NR > 2 { if (!/^#/) exit; print }' "$0"; exit 0 ;;
   *) echo "reconcile-review-md: unknown argument: $1" >&2; exit 2 ;;
 esac
 
@@ -54,11 +56,34 @@ fi
 
 framework() { harness_framework "$BUNDLE/core/scripts/detect-monorepo-framework.sh"; }
 
+# The scratch folder is outside the project: the clone of an old tag is a git repository, and one left
+# inside the project would be committed as an embedded repository.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/harness-review-md.XXXXXX")" || die "could not create a temporary folder"
+trap 'rm -rf "$WORK"' EXIT
+
+TRASH=""
+moved=""
+# set_proposal_aside — move the current proposal (a file or a link) to the trash, never write through it.
+set_proposal_aside() {
+  [ -e "$PROPOSAL" ] || [ -L "$PROPOSAL" ] || return 0
+  TRASH="$(harness_trash_dir "$ROOT")" || die "could not create a folder under .agents/.harness-trash"
+  mv "$PROPOSAL" "$TRASH/REVIEW.md.harness-proposed" || die "could not move the earlier proposal aside"
+  moved=" (the earlier proposal is in ${TRASH#"$ROOT"/})"
+}
+
+# write_proposal <file> — an identical proposal stays; any other one may hold hand edits.
+write_proposal() {
+  [ ! -L "$PROPOSAL" ] && cmp -s "$1" "$PROPOSAL" && return 0
+  set_proposal_aside
+  cp "$1" "$PROPOSAL" || die "could not write $PROPOSAL"
+}
+
 if [ ! -e "$REVIEW" ]; then
   { marker_line; printf '\n\n'
     harness_resolve_placeholders "$TEMPLATE" "$(harness_project_name "$ROOT")" "$(framework)"
-  } >"$PROPOSAL" || die "could not write $PROPOSAL"
-  say "proposed (no REVIEW.md) conflicts=0 — see REVIEW.md.harness-proposed"
+  } >"$WORK/proposed.md" || die "could not read the template"
+  write_proposal "$WORK/proposed.md"
+  say "proposed (no REVIEW.md) conflicts=0 — see REVIEW.md.harness-proposed$moved"
   exit 0
 fi
 
@@ -72,24 +97,20 @@ if ! harness_semver_is_older "$OLD_VERSION" "$VERSION"; then
   exit 0
 fi
 
-WORK="$(harness_trash_dir "$ROOT")" || die "could not create a working folder under .agents/.harness-trash"
-WORK="$WORK/review-md"
-mkdir -p "$WORK" || die "could not create $WORK"
-
 # stamp — move the marker and keep every byte after line 1. A leftover proposal is out of date then.
 stamp() {
   { head -n 1 "$REVIEW" | sed "s|root-REVIEW\\.md v[^ ]*|root-REVIEW.md v$VERSION|"
     tail -n +2 "$REVIEW"
   } >"$WORK/stamped" || die "could not prepare the new REVIEW.md"
   cat "$WORK/stamped" >"$REVIEW" || die "could not write REVIEW.md"
-  [ ! -e "$PROPOSAL" ] || mv "$PROPOSAL" "$WORK/REVIEW.md.harness-proposed"
-  say "stamped v$OLD_VERSION -> v$VERSION (only line 1 changed)"
+  set_proposal_aside
+  say "stamped v$OLD_VERSION -> v$VERSION (only line 1 changed)$moved"
   exit 0
 }
 
 # The project's text without the marker and its blank line, in LF so the line endings never conflict.
 crlf=0; grep -q "$(printf '\r')" "$REVIEW" && crlf=1
-tail -n +2 "$REVIEW" | tr -d '\r' >"$WORK/ours.md"
+tail -n +2 "$REVIEW" >"$WORK/ours.raw" && tr -d '\r' <"$WORK/ours.raw" >"$WORK/ours.md" || die "could not read REVIEW.md"
 gap=0
 if [ -z "$(head -n 1 "$WORK/ours.md")" ]; then
   gap=1
@@ -99,7 +120,9 @@ fi
 NAME="$(sed -n 's|^# \(.*\) — Review Policy[[:space:]]*$|\1|p' "$WORK/ours.md" | head -n1)"
 [ -n "$NAME" ] || NAME="$(harness_project_name "$ROOT")"
 FRAMEWORK="$(framework)"
-harness_resolve_placeholders "$TEMPLATE" "$NAME" "$FRAMEWORK" | tr -d '\r' >"$WORK/theirs.md"
+# Every step here must stop on failure: an empty template would read as "nothing to merge".
+tr -d '\r' <"$TEMPLATE" >"$WORK/theirs.raw" || die "could not read the template"
+harness_resolve_placeholders "$WORK/theirs.raw" "$NAME" "$FRAMEWORK" >"$WORK/theirs.md" || die "could not read the template"
 
 # Already the new text: no old template is needed.
 cmp -s "$WORK/ours.md" "$WORK/theirs.md" && stamp
@@ -108,11 +131,10 @@ git clone -q --depth 1 --branch "v$OLD_VERSION" "$UPSTREAM" "$WORK/base" >/dev/n
   && [ -f "$WORK/base/core/root-REVIEW.md" ] \
   || die "could not read the template of v$OLD_VERSION from $UPSTREAM — REVIEW.md is untouched; run this again with access to that tag"
 
-tr -d '\r' <"$WORK/base/core/root-REVIEW.md" >"$WORK/base.raw"
-tr -d '\r' <"$TEMPLATE" >"$WORK/theirs.raw"
+tr -d '\r' <"$WORK/base/core/root-REVIEW.md" >"$WORK/base.raw" || die "could not read the template of v$OLD_VERSION"
 cmp -s "$WORK/base.raw" "$WORK/theirs.raw" && stamp
 
-harness_resolve_placeholders "$WORK/base.raw" "$NAME" "$FRAMEWORK" >"$WORK/base.md"
+harness_resolve_placeholders "$WORK/base.raw" "$NAME" "$FRAMEWORK" >"$WORK/base.md" || die "could not prepare the old template"
 git merge-file -p --diff3 \
   -L "your REVIEW.md" -L "harness template v$OLD_VERSION" -L "harness template v$VERSION" \
   "$WORK/ours.md" "$WORK/base.md" "$WORK/theirs.md" >"$WORK/merged.md"
@@ -123,10 +145,10 @@ conflicts=$?   # merge-file exits with the number of conflicts; 255 is a real fa
 { marker_line; printf '\n'
   [ "$gap" -eq 0 ] || printf '\n'
   cat "$WORK/merged.md"
-} >"$WORK/proposed.md"
+} >"$WORK/proposed.md" || die "could not prepare the proposal"
 if [ "$crlf" -eq 1 ]; then
-  awk '{ printf "%s\r\n", $0 }' "$WORK/proposed.md" >"$PROPOSAL" || die "could not write $PROPOSAL"
-else
-  cp "$WORK/proposed.md" "$PROPOSAL" || die "could not write $PROPOSAL"
+  awk '{ printf "%s\r\n", $0 }' "$WORK/proposed.md" >"$WORK/proposed.crlf" && mv "$WORK/proposed.crlf" "$WORK/proposed.md" \
+    || die "could not prepare the proposal"
 fi
-say "proposed v$OLD_VERSION -> v$VERSION conflicts=$conflicts — $review_hint"
+write_proposal "$WORK/proposed.md"
+say "proposed v$OLD_VERSION -> v$VERSION conflicts=$conflicts — $review_hint$moved"

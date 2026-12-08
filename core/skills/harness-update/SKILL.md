@@ -192,9 +192,15 @@ prompts. So a release with no prompt is still covered.
     - `proposed`: `REVIEW.md` is untouched. With `conflicts=` above 0, first resolve the conflict
       markers in `REVIEW.md.harness-proposed` (keep the project's own rules). Then show
       `git diff --no-index REVIEW.md REVIEW.md.harness-proposed` (for a missing `REVIEW.md`, show the
-      proposal) and ask: **"Apply this change to REVIEW.md?"** On yes,
-      `mv REVIEW.md.harness-proposed REVIEW.md`. On no, keep both files and list the proposal in
+      proposal) and ask: **"Apply this change to REVIEW.md?"** On yes, run the lines below (they keep
+      a copy of a `REVIEW.md` that git does not track). On no, keep both files and list the proposal in
       step 11 — a decline does not fail the upgrade.
+      ```bash
+      if [ -f REVIEW.md ] && ! git ls-files --error-unmatch REVIEW.md >/dev/null 2>&1; then
+        cp REVIEW.md REVIEW.md.harness-backup
+      fi
+      mv REVIEW.md.harness-proposed REVIEW.md
+      ```
     - `unmarked` or `symlink`: the harness does not write this file. Say so once.
     - A non-zero exit wrote nothing. Report its message; do not edit the marker by hand to pass the
       audit.

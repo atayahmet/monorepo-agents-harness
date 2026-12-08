@@ -51,7 +51,14 @@ harness_framework() {
 # Must stay identical to core/skills/agents-md-merge/SKILL.md Step 2's THEIRS normalization, or a
 # later AGENTS.md merge will diff against a file the install never could have produced.
 harness_resolve_placeholders() {
-  sed -e "s|{{PROJECT_NAME}}|$2|g" -e "s|{{MONOREPO_FRAMEWORK}}|$3|g" "$1"
+  sed -e "s|{{PROJECT_NAME}}|$(_harness_sed_literal "$2")|g" \
+      -e "s|{{MONOREPO_FRAMEWORK}}|$(_harness_sed_literal "$3")|g" "$1"
+}
+
+# A value as literal text in a `s|…|<here>|g` replacement. A name comes from a file in the repository
+# (a heading, package.json), so it must never be read as part of the sed program (issue #133).
+_harness_sed_literal() {
+  printf '%s' "$1" | LC_ALL=C tr -d '\r\n' | LC_ALL=C sed 's/[\\&|]/\\&/g'
 }
 
 # harness_marker_version <file> <template-name> — the version in the provenance marker on line 1,

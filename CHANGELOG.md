@@ -34,6 +34,10 @@ Release procedure (harness maintainers):
   marker, or a symlink, is now a warning. A stale-marker gap names the command to run.
 - **`agents-md-merge` cleanup moves its scratch folder to `.agents/.harness-trash/`** instead of
   `rm -rf` (issue #133).
+- **A project name is now plain text when it fills a template placeholder.** The name comes from a
+  heading or `package.json` and went into a `sed` program unescaped. A `|`, `&` or `\` broke or
+  changed the result, and a crafted heading could make `sed` write a file. This affects the installer
+  and the `AGENTS.md` merge.
 
 ### Upgrade Notes
 

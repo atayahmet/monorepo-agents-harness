@@ -52,7 +52,7 @@ changed_template() { new_fixture "Check bugs and security." "Skip lockfiles."; }
 # review <marker version, or -> <rule one> <rule two> — the project's REVIEW.md.
 review() {
   { [ "$1" = - ] || printf '<!-- monorepo-agents-harness: root-REVIEW.md v%s -->\n\n' "$1"
-    template "$2" "$3" | sed 's/{{PROJECT_NAME}}/demo/'; } > "$FIX/REVIEW.md"
+    template "$2" "$3" | LC_ALL=C sed 's/{{PROJECT_NAME}}/demo/'; } > "$FIX/REVIEW.md"
 }
 run()   { ( cd "$FIX" && bash .agents/monorepo-agents-harness/core/scripts/reconcile-review-md.sh "$@" 2>&1 ); }
 sum()   { cksum < "$1"; }
@@ -157,6 +157,92 @@ is "CRLF changed template: proposal is all CRLF" "$(grep -vc "$(printf '\r')$" "
 
 same_template; out="$(run --nonsense)"; rc=$?
 is "unknown argument: exit 2" "$rc" 2
+
+echo "review findings: names, proposals, scratch files"
+
+# The project name goes into a sed replacement: it must arrive as text.
+for name in 'Web | API' 'R&D' 'back\slash'; do
+  got="$(printf '# {{PROJECT_NAME}} ({{MONOREPO_FRAMEWORK}})\n' > "$TMP/t.md"
+         . "$REPO/core/scripts/harness-common.sh"; harness_resolve_placeholders "$TMP/t.md" "$name" turbo 2>&1)"
+  is "placeholder value stays literal: $name" "$got" "# $name (turbo)"
+done
+
+# review_named <H1 name> — an old REVIEW.md of the changed-template case with that H1.
+review_named() {
+  { printf '<!-- monorepo-agents-harness: root-REVIEW.md v%s -->\n\n' "$OLD"
+    template "Check bugs." "Skip lockfiles." | NAME_="$1" awk '/{{PROJECT_NAME}}/ { print "# " ENVIRON["NAME_"] " — Review Policy"; next } { print }'
+  } > "$FIX/REVIEW.md"
+}
+changed_template; review_named 'Web | API'
+out="$(run)"
+says "pipe in the name: proposed, not stamped" "$out" "reconcile-review-md: proposed"
+says "pipe in the name: upstream change kept" "$(cat "$PROP" 2>/dev/null)" "Check bugs and security."
+says "pipe in the name: H1 kept" "$(cat "$PROP" 2>/dev/null)" "# Web | API — Review Policy"
+saysn "pipe in the name: no sed error" "$out" "sed:"
+
+changed_template; review_named 'x|g;w written-by-name'
+out="$(run)"
+is "a name never runs as a sed command" "$(ls "$FIX" | grep -c written-by-name)" 0
+
+changed_template; review "$OLD" "Check bugs." "Skip lockfiles."; chmod 000 "$BUNDLE/core/root-REVIEW.md"
+if [ -r "$BUNDLE/core/root-REVIEW.md" ]; then ok "unreadable template: skipped (running as root)"
+else
+  before="$(sum "$FIX/REVIEW.md")"; out="$(run)"; rc=$?
+  is "unreadable template: exit 1" "$rc" 1
+  is "unreadable template: REVIEW.md untouched" "$(sum "$FIX/REVIEW.md")" "$before"
+fi
+chmod 644 "$BUNDLE/core/root-REVIEW.md"
+
+changed_template; review "$OLD" "Check bugs." "$(printf 'Skip caf\351 files.')"
+is "non-UTF-8 byte: the fixture has the line" "$(LC_ALL=C grep -c "$(printf 'caf\351 files')" "$FIX/REVIEW.md")" 1
+out="$(LC_ALL=en_US.UTF-8 run)"
+says "non-UTF-8 byte: proposed" "$out" "reconcile-review-md: proposed"
+is "non-UTF-8 byte: the line survives" "$(LC_ALL=C grep -c "$(printf 'caf\351 files')" "$PROP" 2>/dev/null)" 1
+
+in_trash() { find "$FIX/.agents/.harness-trash" -type f -exec grep -l "$1" {} + 2>/dev/null | wc -l | tr -d ' '; }
+changed_template; review "$OLD" "Check bugs." "Skip lockfiles."; run >/dev/null
+out="$(run)"
+is "same proposal again: nothing moved aside" "$(find "$FIX/.agents/.harness-trash" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+echo "MY HAND EDIT" >> "$PROP"
+out="$(run)"
+is "edited proposal: kept in the trash" "$(in_trash 'MY HAND EDIT')" 1
+says "edited proposal: the run says so" "$out" "earlier proposal"
+saysn "edited proposal: the new one is fresh" "$(cat "$PROP")" "MY HAND EDIT"
+
+for case_ in changed missing; do
+  changed_template; [ "$case_" = missing ] || review "$OLD" "Check bugs." "Skip lockfiles."
+  echo untouched > "$TMP/victim"; ln -s "$TMP/victim" "$PROP"
+  run >/dev/null
+  is "linked proposal ($case_): target untouched" "$(cat "$TMP/victim")" untouched
+  [ ! -L "$PROP" ] && [ -f "$PROP" ] && ok "linked proposal ($case_): replaced by a file" || bad "linked proposal ($case_): replaced by a file" "still a link"
+done
+
+changed_template; review "$OLD" "Check bugs." "Skip lockfiles."; run >/dev/null
+is "no nested git repository is left in the project" "$(find "$FIX" -mindepth 2 -name .git | wc -l | tr -d ' ')" 0
+
+out="$(run --help)"
+says "help: shows the usage" "$out" "Usage"
+saysn "help: prints the header only" "$out" "set -u"
+
+# The apply lines of harness-update step 9.2 (an agent copies them).
+apply_block() {
+  awk '/^9\.2\. / { s = 1 } /^9\.5\. / { s = 0 }
+       s && /^ *```bash$/ { t = 1; n++; next } t && /^ *```$/ { t = 0; next } t && n == 2 { sub(/^ +/, ""); print }' \
+    "$REPO/core/skills/harness-update/SKILL.md"
+}
+[ -n "$(apply_block)" ] && ok "step 9.2 has an apply block" || bad "step 9.2 has an apply block" "none"
+for tracked in no yes; do
+  changed_template; review "$OLD" "Check bugs." "Skip lockfiles."
+  [ "$tracked" = no ] || ( cd "$FIX" && git add REVIEW.md )
+  run >/dev/null
+  ( cd "$FIX" && bash -c "$(apply_block)" ) >/dev/null 2>&1
+  says "apply (tracked=$tracked): the proposal is live" "$(cat "$FIX/REVIEW.md")" "Check bugs and security."
+  if [ "$tracked" = no ]; then
+    says "apply: an untracked REVIEW.md is backed up" "$(cat "$FIX/REVIEW.md.harness-backup" 2>/dev/null)" "v$OLD"
+  else
+    [ -e "$FIX/REVIEW.md.harness-backup" ] && bad "apply: a tracked REVIEW.md needs no backup" "written" || ok "apply: a tracked REVIEW.md needs no backup"
+  fi
+done
 
 echo "audit-install.sh and REVIEW.md"
 audit() { ( cd "$FIX" && bash .agents/monorepo-agents-harness/core/scripts/audit-install.sh 2>&1 ); }
