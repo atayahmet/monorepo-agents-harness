@@ -80,18 +80,13 @@ resolve() {
   done
 }
 
-# harness_name <folder-name> - true for a skill the harness itself ships or shipped.
-harness_name() {
-  local d
-  case "$1" in
-    '') return 1 ;;
-    monorepo-harness-*|monorepo-self-improve) return 0 ;;
-  esac
-  [ -d "$BUNDLE/core/skills/$1" ] && return 0
-  for d in "$BUNDLE"/adapters/*/.agents/skills/"$1"; do
-    [ -d "$d" ] && return 0
-  done
-  return 1
+# harness_copy <folder-name> <blob> - true for a skill the harness put there as a file: an entry point
+# (monorepo-harness-*, monorepo-self-improve) or an unchanged copy of a bundle skill. A project skill
+# may reuse a bundle skill's name. Linked bundle skills are caught by their path.
+harness_copy() {
+  case "$1" in monorepo-harness-*|monorepo-self-improve) return 0 ;; esac
+  [ -f "$BUNDLE/core/skills/$1/SKILL.md" ] || return 1
+  [ "$(git hash-object "$BUNDLE/core/skills/$1/SKILL.md")" = "$2" ]
 }
 
 # match_frontmatter - read a SKILL.md on stdin; print "<field>\t<name>" when it is a security skill.
@@ -173,7 +168,7 @@ consider() {
   case "$md" in */*) folder="${md%/*}"; scope="$folder" ;; *) folder=""; scope="$md" ;; esac
   # The harness's own repository ships its skills from core/skills.
   case "$md" in core/skills/*) [ -n "$(entry core/install-manifest.txt)" ] && return 0 ;; esac
-  harness_name "$1" && return 0
+  harness_copy "$1" "$(git rev-parse --verify -q "$MB:$md")" && return 0
   found="$(git cat-file blob "$MB:$md" | match_frontmatter)"
   [ -n "$found" ] || return 0
   key="$(git rev-parse --verify -q "$MB:$scope")" || return 0

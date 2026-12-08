@@ -37,7 +37,8 @@ Release procedure (harness maintainers):
 
 Nothing to run. From now on a matching project skill is applied in security reviews: the report names
 it. A skill that should apply but does not needs one of the phrases above in its `description`. A
-project skill that reuses the name of a harness skill (for example `security-review`) is not picked.
+project skill may reuse a harness skill's name (for example `security-review`). The names
+`monorepo-harness-*` and `monorepo-self-improve` stay the harness's own and are never picked.
 
 ## [0.4.0-rc.58] - 2026-12-07
 

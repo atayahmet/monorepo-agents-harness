@@ -145,9 +145,17 @@ new_fixture
 skill .agents/monorepo-agents-harness/core/skills/security-review security-review 'Deep security audit.'
 link ../../.agents/monorepo-agents-harness/core/skills/security-review .claude/skills/linked-review
 skill .agents/skills/monorepo-harness-security-review monorepo-harness-security-review 'Run a security review.'
-skill .agents/skills/security-review security-review 'A copy of the harness skill: security audit.'
+mkdir -p "$FIXTURE/.codex/skills/security-review"
+cp "$REPO/core/skills/security-review/SKILL.md" "$FIXTURE/.codex/skills/security-review/SKILL.md"
 commit; branch
-is "harness copies and links into the bundle are not listed" "$(report main)" "$NONE"
+is "links, entry-point copies and unchanged copies are not listed" "$(report main)" "$NONE"
+
+echo "security-skills — a project skill may reuse a harness skill's name"
+new_fixture
+skill .claude/skills/security-review security-review 'Our own checks for this product.'
+commit; branch
+says "the project's own security-review is listed" "$(run main)" \
+  "skill: security-review | .claude/skills/security-review/SKILL.md | matched=name"
 
 echo "security-skills — harness map"
 new_fixture
