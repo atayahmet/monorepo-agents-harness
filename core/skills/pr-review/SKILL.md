@@ -120,6 +120,9 @@ change. So every fix is reproduced first, every round is bounded, and the hard c
      passes found no findings to fix, or round `k` was the last allowed round
    - `bash <bundle>/core/scripts/review-fix-loop.sh security-due <round-start-sha>` prints `yes` on
      its first line
+   That security pass is the whole skill, with its project-skill lookup
+   (`<bundle>/core/scripts/security-skills.sh`). Give the lookup the same base ref in every round, so
+   a skill written by a fix commit never applies.
    A security Important finding with rounds left starts the next fix round, like any other finding.
 5. **Stop** when the last pass has no findings to fix, a round fixed nothing, or the round limit is
    reached.

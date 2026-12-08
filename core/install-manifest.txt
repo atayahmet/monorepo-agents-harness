@@ -79,3 +79,6 @@ core/scripts/review-fix-loop.sh
 # worktrees the harness creates, plus path, create, list, remove and prune. Shipped via the `core` row
 # above; listed explicitly so it is a first-class, audited install row.
 core/scripts/worktree.sh
+# The `security-review` lookup for the project's own security skills (issue #121), read from the merge
+# base. Shipped via the `core` row above; listed explicitly so it is a first-class, audited install row.
+core/scripts/security-skills.sh
