@@ -83,3 +83,7 @@ core/scripts/worktree.sh
 # #122) apply, read from the merge base. Shipped via the `core` row above; listed explicitly so it is a
 # first-class, audited install row.
 core/scripts/project-skills.sh
+# Start-of-work sync for `/monorepo-harness-spec` and intent capture (issue #123): the default branch,
+# fast-forwarded, or a stop. Shipped via the `core` row above; listed explicitly so it is a first-class,
+# audited install row.
+core/scripts/sync-default-branch.sh

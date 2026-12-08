@@ -41,6 +41,9 @@ open pull request — see "With `--pr`" after step 7. `--draft` without `--pr` i
 is `--pr` together with `--approve`, `--reject` or `review`: refuse before any read or write, and say
 which flag to drop.
 
+0. **Start from the default branch** (without `--pr`, which already branches from it): before
+   anything is written, follow "Start from the default branch" in
+   `core/skills/agent-workflow/SKILL.md`.
 1. **Always ask which workspace the intent should be filed under.** Present the workspace you would
    recommend as the prompt's own suggestion, then let the author confirm or override it. Resolve the
    recommendation the same way `agent-workflow` does (`apps/<name>` or `packages/<name>`) from the

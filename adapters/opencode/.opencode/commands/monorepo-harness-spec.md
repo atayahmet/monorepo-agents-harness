@@ -6,7 +6,11 @@ Follow the shared instructions in
 `.agents/monorepo-agents-harness/core/skills/agent-workflow/SKILL.md` exactly (Phase 1), and gate
 with `core/scripts/task-state.sh`:
 
-1. Apply the root `AGENTS.md` checklist before anything else: run
+0. Before anything is written, start from the default branch: run
+   `bash .agents/monorepo-agents-harness/core/scripts/sync-default-branch.sh` (add `--need <intent.md>`
+   for a given intent, `--keep-for <1_spec.md>` when revising a spec) and act on its exit code as the
+   skill's "Start from the default branch" says.
+1. Apply the root `AGENTS.md` checklist next: run
    `bash .agents/monorepo-agents-harness/core/scripts/checklist-reminder.sh --text`, then apply every
    reminder it prints (target workspace, session log, lessons, prior-art index, knowledge base, todo,
    plan mode, English, and the root/workspace instructions).

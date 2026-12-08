@@ -6,7 +6,10 @@ description: Capture a new intent, review pending intents and approve/reject the
 Follow the shared instructions in
 `.agents/monorepo-agents-harness/core/skills/intent-workflow/SKILL.md` exactly:
 
-1. When capturing: ask the author to confirm the target workspace (present your recommendation)
+1. When capturing: first, before anything is written, and only without `--pr`, run
+   `bash .agents/monorepo-agents-harness/core/scripts/sync-default-branch.sh` and act on its exit code as
+   "Start from the default branch" in `core/skills/agent-workflow/SKILL.md` says.
+   Then ask the author to confirm the target workspace (present your recommendation)
    and agree a `slug`. Then query the knowledge base — run
    `bash .agents/monorepo-agents-harness/core/scripts/kb-index.sh query "<1-3 keywords>"` over the
    repo-root `knowledge/` (BM25-ranked; grep fallback without `sqlite3`/FTS5) — and keep the top pages
