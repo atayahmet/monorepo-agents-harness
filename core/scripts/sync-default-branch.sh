@@ -8,13 +8,15 @@
 #   sync-default-branch.sh [--need <file>]... [--keep-for <spec>] [--leave-unpushed] [--local]
 #
 #   --need <file>     an input file of the command; stop if the default branch would not have it
-#   --keep-for <spec> the spec being revised; stay on this branch if the default branch has no such file
+#   --keep-for <spec> the spec being revised; stay on this branch, worktree or not, while it holds a
+#                     version of the spec that the default branch does not
 #   --leave-unpushed  the developer's yes: switch although commits are not on any remote
 #   --local           the developer's yes: no remote or no fetch, go on from the local default branch
 #
 # The default branch is what `forge.sh default-branch` says (origin/HEAD, main, master). The only
 # changes made are a checkout and a fast-forward: nothing is merged any other way, rebased, reset,
-# stashed or deleted, and an ignored file is never overwritten.
+# stashed or deleted, and an ignored file is never overwritten. Submodules are not updated; the ones
+# left behind are named. The fetch runs ssh in batch mode unless the project chose its own ssh command.
 #
 # Exit codes: 0 go on (stdout: one line saying what was done), 1 stopped, nothing changed, 2 bad call,
 # 3 environment (not inside a git work tree, no default branch), 4 needs the developer's yes (the
@@ -25,6 +27,44 @@ note() { printf 'sync-default-branch: %s\n' "$*" >&2; }
 die()  { local c="$1"; shift; note "$*"; exit "$c"; }
 indent() { printf '%s\n' "$1" | sed 's/^/  /' >&2; }
 has_ref() { git rev-parse --verify -q "$1^{commit}" >/dev/null 2>&1; }
+on_branch() { [ "$(git symbolic-ref --quiet --short HEAD)" = "$1" ]; }
+
+# branch_only <ref> <path> - true when <ref> lacks the file, or this branch committed a version of it
+# that <ref> does not have. A copy that is only older than <ref>'s is not this branch's own.
+branch_only() {
+  local have there
+  there="$(git rev-parse -q --verify "$1:$2")" || return 0
+  have="$(git rev-parse -q --verify "HEAD:$2")" || return 1
+  [ "$have" != "$there" ] && [ -n "$(git rev-list "$1..HEAD" -- ":(top,literal)$2")" ]
+}
+
+# fetch_default - set def (empty when unknown) and offline, fetching origin's default branch. Once.
+# Reads and writes main's locals.
+fetch_default() {
+  [ -z "$fetched" ] || return 0
+  fetched=1
+  def="$(bash "$self/forge.sh" default-branch 2>/dev/null)" || def=""
+  [ -n "$def" ] || return 0
+  if ! git remote get-url origin >/dev/null 2>&1; then
+    offline="there is no 'origin' remote"
+    return 0
+  fi
+  # A password or host-key prompt from ssh would hang the command. A project's own ssh command stays.
+  if [ -z "${GIT_SSH_COMMAND:-}${GIT_SSH:-}$(git config core.sshCommand)" ]; then
+    local -x GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=20"
+  fi
+  GIT_TERMINAL_PROMPT=0 git fetch --quiet origin "+refs/heads/$def:refs/remotes/origin/$def" >/dev/null 2>&1 \
+    || offline="git fetch of origin/$def failed"
+}
+
+# stale_submodules - name the submodules that are not at the commit the checkout now records.
+stale_submodules() {
+  local list
+  list="$(git diff --raw --ignore-submodules=dirty | awk -F'\t' '$1 ~ /^:160000 160000/ { print $2 }')"
+  [ -n "$list" ] || return 0
+  note "these submodules are not at the commit this branch records; run 'git submodule update --init --recursive':"
+  indent "$list"
+}
 
 # repo_path <file> - the path from the repository root of an existing file.
 repo_path() {
@@ -37,7 +77,7 @@ repo_path() {
 in_progress() {
   local pair
   for pair in rebase-merge:rebase rebase-apply:rebase MERGE_HEAD:merge CHERRY_PICK_HEAD:cherry-pick \
-              REVERT_HEAD:revert BISECT_LOG:bisect; do
+              REVERT_HEAD:revert "sequencer:cherry-pick or revert" BISECT_LOG:bisect; do
     [ -e "$(git rev-parse --git-path "${pair%:*}")" ] && { printf '%s' "${pair#*:}"; return 0; }
   done
   return 1
@@ -66,6 +106,25 @@ main() {
   self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
   top="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -n "$top" ] || die 3 "not inside a git work tree"
 
+  local cur def="" offline="" fetched="" localref="" remoteref=""
+  cur="$(git symbolic-ref --quiet --short HEAD)" || cur=""
+
+  # A spec this branch has its own version of is its own work: stay here, in a worktree too. On the
+  # default branch there is nothing to keep, so the usual checks run.
+  if [ -n "$keep" ] && [ -f "$keep" ] && [ -n "$cur" ]; then
+    local kept ref
+    fetch_default
+    if [ -n "$def" ] && [ "$cur" != "$def" ]; then
+      kept="$(repo_path "$keep")" || die 2 "--keep-for: not inside this repository: $keep"
+      ref="refs/remotes/origin/$def"
+      has_ref "$ref" || ref="refs/heads/$def"
+      if branch_only "$ref" "$kept"; then
+        echo "Kept $cur: it has its own version of $kept."
+        return 0
+      fi
+    fi
+  fi
+
   # A linked worktree has its own git dir under the common one.
   gitdir="$(cd -P -- "$(git rev-parse --git-dir)" && pwd -P)" || die 3 "cannot read the git dir"
   common="$(cd -P -- "$(git rev-parse --git-common-dir)" && pwd -P)" || die 3 "cannot read the git common dir"
@@ -81,29 +140,12 @@ main() {
     return 5
   fi
 
-  local op cur def
+  local op
   op="$(in_progress)" && die 1 "a $op is in progress; nothing changed. Finish or abort it first"
-  cur="$(git symbolic-ref --quiet --short HEAD)" || die 1 "HEAD is detached; nothing changed"
-  def="$(bash "$self/forge.sh" default-branch 2>/dev/null)" && [ -n "$def" ] \
-    || die 3 "cannot tell the default branch (origin/HEAD, main, master)"
-
-  local localref="refs/heads/$def" remoteref="refs/remotes/origin/$def" offline=""
-  if ! git remote get-url origin >/dev/null 2>&1; then
-    offline="there is no 'origin' remote"
-  elif ! GIT_TERMINAL_PROMPT=0 git fetch --quiet origin "+$localref:$remoteref" >/dev/null 2>&1; then
-    offline="git fetch of origin/$def failed"
-  fi
-
-  # A spec that the default branch does not have is this branch's own work: stay here.
-  if [ -n "$keep" ] && [ -f "$keep" ]; then
-    local rel ref="$remoteref"
-    has_ref "$ref" || ref="$localref"
-    rel="$(repo_path "$keep")" || die 2 "--keep-for: not inside this repository: $keep"
-    if ! git cat-file -e "$ref:$rel" 2>/dev/null; then
-      echo "Kept $cur: $rel is not on $def yet."
-      return 0
-    fi
-  fi
+  [ -n "$cur" ] || die 1 "HEAD is detached; nothing changed"
+  fetch_default
+  [ -n "$def" ] || die 3 "cannot tell the default branch (origin/HEAD, main, master)"
+  localref="refs/heads/$def" remoteref="refs/remotes/origin/$def"
 
   local dirty
   dirty="$(git status --porcelain --untracked-files=normal)" || die 1 "cannot read git status; nothing changed"
@@ -147,14 +189,12 @@ main() {
   [ -z "$ask" ] || [ "$leave" = 1 ] || die 4 "$ask Nothing changed. To go on: --leave-unpushed"
 
   # An input file that this branch changed, or added, would not be there after the switch.
-  local f rel have there
+  local f rel
   for f in ${need[@]+"${need[@]}"}; do
     [ -f "$f" ] || continue
     rel="$(repo_path "$f")" || continue
-    have="$(git rev-parse -q --verify "HEAD:$rel")" || continue
-    there="$(git rev-parse -q --verify "$target:$rel")" || there=""
-    [ "$have" = "$there" ] && continue
-    if [ -z "$there" ] || [ -n "$(git rev-list "$target..HEAD" -- ":(top,literal)$rel")" ]; then
+    git rev-parse -q --verify "HEAD:$rel" >/dev/null || continue
+    if branch_only "$target" "$rel"; then
       die 1 "$rel on $cur is not the same on $def; nothing changed. Merge it into $def first, or stay on $cur"
     fi
   done
@@ -164,21 +204,31 @@ main() {
   local before="" out
   before="$(git rev-parse -q --verify "$localref")" || before="$(git rev-parse -q --verify "$target")"
   if [ "$cur" != "$def" ]; then
+    local failed=0
     if has_ref "$localref"; then
-      out="$(git checkout --quiet --no-overwrite-ignore "$def" -- 2>&1)"
+      out="$(git checkout --quiet --no-overwrite-ignore "$def" -- 2>&1)" || failed=1
     else
-      out="$(git checkout --quiet --no-overwrite-ignore --track -b "$def" "$remoteref" 2>&1)"
-    fi || { note "git refused to switch to $def; nothing changed:"; indent "$out"; return 1; }
+      out="$(git checkout --quiet --no-overwrite-ignore --track -b "$def" "$remoteref" 2>&1)" || failed=1
+    fi
+    # git also fails when only a post-checkout hook did: where HEAD is says whether it switched.
+    if [ "$failed" = 1 ]; then
+      on_branch "$def" || { note "git refused to switch to $def; nothing changed:"; indent "$out"; return 1; }
+      note "switched to $def, but git reported an error (a post-checkout hook?):"
+      indent "$out"
+    fi
   fi
   if [ "$pull" = 1 ]; then
     if ! out="$(git -c merge.autoStash=false merge --quiet --ff-only --no-overwrite-ignore "$remoteref" 2>&1)"; then
-      [ "$cur" = "$def" ] || git checkout --quiet --no-overwrite-ignore "$cur" -- >/dev/null 2>&1 \
-        || note "could not return to $cur: you are on $def"
+      if [ "$cur" != "$def" ]; then
+        git checkout --quiet --no-overwrite-ignore "$cur" -- >/dev/null 2>&1
+        on_branch "$cur" || note "could not return to $cur: you are on $def"
+      fi
       note "git refused to fast-forward $def; nothing changed:"
       indent "$out"
       return 1
     fi
   fi
+  stale_submodules
 
   local done_
   if [ -n "$offline" ]; then

@@ -132,12 +132,12 @@ included:
 `bash <bundle>/core/scripts/sync-default-branch.sh [--need <file>]... [--keep-for <1_spec.md>]`
 
 - `--need`: each input file the command was given (an intent).
-- `--keep-for`: only when the developer is revising an existing spec. Its branch is kept while the
-  default branch does not have that file.
+- `--keep-for`: only when the developer is revising an existing spec. The current branch is kept, in
+  a worktree too, while it holds a version of that file that the default branch does not.
 
 | Exit | What you do |
 | --- | --- |
-| 0 | Repeat the printed line, then go on. After a switch, re-read the root and workspace instructions. |
+| 0 | Repeat the printed line and any warning under it, then go on. After a switch, re-read the root and workspace instructions. |
 | 1 | Nothing changed. Say why, then ask: fix it and run the command again, or go on from the current branch. |
 | 4 | Ask the question the message raises. On a yes, run it again with the same arguments plus the flag it names. |
 | 5 | Ask: "This session is in a worktree. Switch to the main checkout and activate the default branch?" |

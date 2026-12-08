@@ -270,6 +270,102 @@ project sub; git -C "$P" checkout -q -b feat; commit "$P" only/here.txt; git -C 
 run "$P/only"
 is "from a folder the default branch lacks" "$RC" 0
 
+printf '\nreview: a failing hook does not turn a switch into "nothing changed"\n'
+hook() { printf '#!/bin/sh\necho hook-broke >&2\nexit 1\n' > "$P/.git/hooks/post-checkout"; chmod +x "$P/.git/hooks/post-checkout"; }
+project hk; feature; advance a.txt; hook
+run "$P"
+is "exit 0: the switch happened" "$RC" 0
+is "says what happened" "$OUT" "Switched from feat to main and pulled (1 new commits)."
+says "passes the hook's error on" "$ERR" hook-broke
+saysn "never claims nothing changed" "$ERR" "nothing changed"
+project hk2; feature; echo late.cfg >> "$P/.git/info/exclude"; put "$P" late.cfg mine; advance late.cfg; hook
+stops "failed fast-forward, failing hook on the way back" 1
+saysn "it did return" "$ERR" "could not return"
+
+printf '\nreview: a cherry-pick or revert sequence after the conflict was committed\n'
+# sequence <name> <cherry-pick|revert> - stop on a conflict, then commit the resolution by hand.
+sequence() {
+  project "$1"
+  if [ "$2" = cherry-pick ]; then
+    git -C "$P" checkout -q -b src; commit "$P" a.txt A; commit "$P" c.txt B; commit "$P" d.txt C
+    git -C "$P" checkout -q main; git -C "$P" checkout -q -b feat; commit "$P" c.txt other
+    git -C "$P" cherry-pick src~2 src~1 src >/dev/null 2>&1
+  else
+    git -C "$P" checkout -q -b feat; commit "$P" a.txt A; commit "$P" c.txt B; commit "$P" c.txt B2
+    git -C "$P" revert --no-edit HEAD~1 HEAD~2 >/dev/null 2>&1
+  fi
+  put "$P" c.txt resolved; git -C "$P" add c.txt; git -C "$P" commit -qm resolved
+}
+for op in cherry-pick revert; do
+  sequence "seq-$op" "$op"
+  stops "$op sequence unfinished" 1 --leave-unpushed
+  says "$op sequence: says in progress" "$ERR" "in progress"
+done
+
+printf '\nreview: --keep-for keeps the branch that holds the latest revision\n'
+project rev1; advance "$spec"; run "$P"; git -C "$P" checkout -q -b feat
+commit "$P" "$spec" v2; git -C "$P" push -q -u origin feat 2>/dev/null
+run "$P" --keep-for "$spec"
+says "unmerged revision of a merged spec: kept" "$OUT" "Kept feat"
+is "still on feat" "$(branch "$P")" feat
+project rev2; advance "$spec"; run "$P"; feature
+commit "$S" "$spec" newer; git -C "$S" push -q origin main
+run "$P" --keep-for "$spec"
+is "a stale copy of the spec: switches" "$(branch "$P")" main
+
+printf '\nreview: --keep-for in a worktree\n'
+project kwt; git -C "$P" worktree add -q -b task "$TMPP/kwt-task"; commit "$TMPP/kwt-task" "$spec"
+run "$TMPP/kwt-task" --keep-for "$spec"
+is "own spec: exit 0, no question" "$RC" 0
+says "own spec: kept" "$OUT" "Kept task"
+put "$TMPP/kwt-task" .agents/artifacts/task_y/1_spec.md
+run "$TMPP/kwt-task" --keep-for .agents/artifacts/task_y/1_spec.md
+is "uncommitted own spec: kept" "$RC" 0
+run "$TMPP/kwt-task" --keep-for README.md
+is "a file the default branch has: still asks" "$RC" 5
+
+printf '\nreview: an uncommitted spec on the default branch\n'
+project kmain; put "$P" "$spec"
+stops "asks about the uncommitted file" 1 --keep-for "$spec"
+saysn "no 'Kept main'" "$OUT" "Kept"
+
+printf '\nreview: submodules left behind by the switch\n'
+project dep; dep="$O"; depseed="$S"
+project host
+git -C "$S" -c protocol.file.allow=always submodule add -q "$dep" lib 2>/dev/null
+git -C "$S" commit -qm "add lib"; git -C "$S" push -q origin main
+git -C "$P" pull -q; git -C "$P" -c protocol.file.allow=always submodule update -q --init
+feature
+commit "$depseed" n.txt; git -C "$depseed" push -q origin main
+git -C "$S/lib" pull -q origin main; git -C "$S" commit -qam bump; git -C "$S" push -q origin main
+run "$P"
+is "exit 0" "$RC" 0
+says "names the submodule" "$ERR" lib
+says "says how to update it" "$ERR" "git submodule update"
+project nosub; feature; advance a.txt; run "$P"
+saysn "no submodule, no warning" "$ERR" submodule
+
+printf '\nreview: ssh never prompts during the fetch\n'
+mkdir -p "$TMPP/bin"
+printf '#!/bin/sh\necho "$0 $*" >> "$SSH_LOG"\nexit 255\n' > "$TMPP/bin/ssh"
+cp "$TMPP/bin/ssh" "$TMPP/bin/myssh"; chmod +x "$TMPP/bin/ssh" "$TMPP/bin/myssh"
+export SSH_LOG="$TMPP/ssh.log"
+# ssh_run <env assignment>... - run in P with the fake ssh first on PATH; the log holds its calls.
+ssh_run() { : > "$SSH_LOG"; (cd "$P" && env PATH="$TMPP/bin:$PATH" "$@" bash "$SYNC" >/dev/null 2>&1); RC=$?; }
+project sshp; git -C "$P" remote set-url origin ssh://example.invalid/x.git
+ssh_run
+is "failed fetch: needs a yes" "$RC" 4
+says "batch mode" "$(cat "$SSH_LOG")" "BatchMode=yes"
+ssh_run GIT_SSH_COMMAND="myssh -o Own=1"
+says "the caller's GIT_SSH_COMMAND is used" "$(cat "$SSH_LOG")" "myssh -o Own=1"
+saysn "and is not changed" "$(cat "$SSH_LOG")" "BatchMode"
+git -C "$P" config core.sshCommand "myssh -o Cfg=1"
+ssh_run
+says "core.sshCommand is used" "$(cat "$SSH_LOG")" "myssh -o Cfg=1"
+git -C "$P" config --unset core.sshCommand
+ssh_run GIT_SSH="$TMPP/bin/myssh"
+says "GIT_SSH is used" "$(cat "$SSH_LOG")" "/myssh"
+
 printf '\nAC7 AC8 wiring\n'
 says "bundle row" "$(cat "$REPO/core/install-manifest.txt")" "core/scripts/sync-default-branch.sh"
 is "executable" "$([ -x "$SYNC" ] && echo yes)" yes

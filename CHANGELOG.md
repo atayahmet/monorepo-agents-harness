@@ -26,12 +26,16 @@ Release procedure (harness maintainers):
   to the default branch and fast-forwards it, and says so in one line. On the default branch it only
   fast-forwards.
 - It changes nothing and asks on uncommitted changes, unpushed commits, a detached head, a merge,
-  rebase, cherry-pick, revert or bisect in progress, a diverged default branch, no remote or a failed
+  rebase, cherry-pick or revert (a sequence included) or bisect in progress, a diverged default branch, no remote or a failed
   fetch, and an intent that exists only on the current branch. It never rebases, resets, stashes or
   deletes, and never overwrites an ignored file.
 - In a worktree it asks first. On a yes it prints the main checkout and the command that moves the
   session; the developer runs it.
-- Revising a spec that the default branch does not have keeps the current branch.
+- Revising a spec keeps the current branch, in a worktree too, while the branch holds a version of
+  the spec that the default branch does not.
+- The fetch runs `ssh` in batch mode, so a password prompt cannot hang the command; a project's own
+  `GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand` is used as it is. Submodules are not updated: the
+  ones left behind are named.
 
 Unchanged: `--approve`, `--reject`, `review`, `--pr`, `-plan`, `-build`, `-intent-dispatch` and a
 spec written on plan-mode exit.
