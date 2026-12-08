@@ -188,7 +188,11 @@ case "$CMD" in
     from="$(resolve_ref "${1:-}")" || exit 2
     # --no-renames keeps the old name of a renamed file; :/ and --full-name see the whole tree
     # from any folder.
-    changed="$( { git -c core.quotePath=false diff --no-renames --name-only "$from" 2>/dev/null
+    # Commits, the index and the disk are read apart: a staged change that was undone only on disk
+    # still goes into the next commit.
+    changed="$( { git -c core.quotePath=false diff --no-renames --name-only "$from" HEAD 2>/dev/null
+                  git -c core.quotePath=false diff --cached --no-renames --name-only "$from" 2>/dev/null
+                  git -c core.quotePath=false diff --no-renames --name-only "$from" 2>/dev/null
                   git -c core.quotePath=false ls-files --others --exclude-standard --full-name :/ \
                     2>/dev/null; } | sort -u )"
     hits=""

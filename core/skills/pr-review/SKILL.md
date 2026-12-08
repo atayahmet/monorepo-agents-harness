@@ -111,6 +111,9 @@ limits. Only this differs here:
   - `bash <bundle>/core/scripts/review-fix-loop.sh security-due <round-start-sha>` prints `yes` on
     its first line
 
+  Also run it once, report-only, when a round fixed nothing and the security pass has not run in
+  this loop yet.
+
   It has its own lookup (`project-skills.sh security`). A skill that both lookups list is applied
   once. A security finding with rounds left starts the next fix round, like any other finding.
 - **Round commit:** `fix(review): round <k> — <summary>`

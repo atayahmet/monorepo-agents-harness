@@ -162,6 +162,10 @@ is   "an untracked file is seen" "$(code decision-due "$base")" "1"
 ( cd "$FIXTURE" && git add .env.local )
 is   "a staged file is seen" "$(code decision-due "$base")" "1"
 
+new_fixture; commit_file package.json; base="$(head_sha)"
+edit_file package.json; ( cd "$FIXTURE" && git add package.json && git show "$base:package.json" > package.json )
+is   "a staged change undone only on disk is seen" "$(code decision-due "$base")" "1"
+
 new_fixture; commit_file yarn.lock; base="$(head_sha)"
 rm "$FIXTURE/yarn.lock"
 is   "a deletion is seen" "$(code decision-due "$base")" "1"
