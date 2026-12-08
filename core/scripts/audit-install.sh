@@ -142,9 +142,7 @@ check_agents_md() {
     add_gap "AGENTS.md: missing at repo root"
     return
   fi
-  # Prerelease suffixes are part of the version — v0.1.0-rc.0 must not read as v0.1.0.
-  marker_version="$(head -1 "$agents_file" \
-    | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?' | head -1 | sed 's/^v//')"
+  marker_version="$(harness_marker_version "$agents_file" root-AGENTS.md)"
   if [ -z "$marker_version" ]; then
     add_gap "AGENTS.md: no provenance marker on line 1 (expected '<!-- monorepo-agents-harness: root-AGENTS.md vX.Y.Z -->')"
     return
@@ -157,22 +155,28 @@ check_agents_md() {
 }
 
 # --- Check 4: root REVIEW.md provenance freshness ---
+# core/scripts/reconcile-review-md.sh owns the fix. A file that script leaves alone (no marker, or a
+# symlink) is a warning here, never a gap: an update could not close it (issue #133).
 check_review_md() {
   local review_file="$ROOT/REVIEW.md" marker_version installed_version
+  local fix="bash .agents/monorepo-agents-harness/core/scripts/reconcile-review-md.sh"
   if [ ! -f "$review_file" ]; then
-    add_gap "REVIEW.md: missing at repo root"
+    [ -f "$review_file.harness-proposed" ] || add_gap "REVIEW.md: missing at repo root (run: $fix)"
     return
   fi
-  marker_version="$(head -1 "$review_file" \
-    | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?' | head -1 | sed 's/^v//')"
+  marker_version="$(harness_marker_version "$review_file" root-REVIEW.md)"
   if [ -z "$marker_version" ]; then
-    add_gap "REVIEW.md: no provenance marker on line 1 (expected '<!-- monorepo-agents-harness: root-REVIEW.md vX.Y.Z -->')"
+    add_warning "REVIEW.md: no provenance marker on line 1 — it is your own file, the harness never updates it"
     return
   fi
   [ -f "$BUNDLE_DIR/VERSION" ] || return
   installed_version="$(tr -d '[:space:]' <"$BUNDLE_DIR/VERSION")"
   if harness_semver_is_older "$marker_version" "$installed_version" && [ ! -f "$review_file.harness-proposed" ]; then
-    add_gap "REVIEW.md: provenance marker v$marker_version is older than installed v$installed_version, and no REVIEW.md.harness-proposed is present"
+    if [ -L "$review_file" ]; then
+      add_warning "REVIEW.md: provenance marker v$marker_version is older than installed v$installed_version — it is a symlink, update its target yourself"
+    else
+      add_gap "REVIEW.md: provenance marker v$marker_version is older than installed v$installed_version, and no REVIEW.md.harness-proposed is present (run: $fix)"
+    fi
   fi
 }
 

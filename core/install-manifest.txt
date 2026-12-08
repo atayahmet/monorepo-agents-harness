@@ -91,3 +91,7 @@ core/scripts/project-skills.sh
 # fast-forwarded, or a stop. Shipped via the `core` row above; listed explicitly so it is a first-class,
 # audited install row.
 core/scripts/sync-default-branch.sh
+# Update-time owner of the root REVIEW.md provenance marker (issue #133): moves the marker when
+# nothing else changes, else writes REVIEW.md.harness-proposed. Shipped via the `core` row above;
+# listed explicitly so it is a first-class, audited install row.
+core/scripts/reconcile-review-md.sh
