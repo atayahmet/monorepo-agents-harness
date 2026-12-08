@@ -7,7 +7,10 @@ Follow the shared instructions in
 `.agents/monorepo-agents-harness/core/skills/agent-workflow/SKILL.md` exactly (Phase 1), and gate
 with `core/scripts/task-state.sh`:
 
-0. Before anything is written, start from the default branch: run
+0. Settle the checkout before anything is written: when the task needs its own checkout (a worktree),
+   follow the skill's "A task needs its own checkout" entry under "Edge cases" first. If that keeps
+   this stage in the main checkout or moves the session into a worktree, skip the rest of this step.
+   Otherwise start from the default branch: run
    `bash .agents/monorepo-agents-harness/core/scripts/sync-default-branch.sh` (add `--need <intent.md>`
    for a given intent, `--keep-for <1_spec.md>` when revising a spec) and act on its exit code as the
    skill's "Start from the default branch" says.

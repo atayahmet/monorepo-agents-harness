@@ -17,6 +17,29 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.62] - 2026-12-08
+
+### Fixed
+
+- **A stage no longer asks for a worktree git cannot create** (issue #129). When the task branch is
+  checked out in the main checkout, `worktree.sh create` creates nothing and exits **5** (it exited 1
+  before). The stage asks once whether to continue there, and does not switch to the default branch.
+- **`worktree.sh create` checks the stage's input files itself**: `--need <file>`, once per file. It
+  creates nothing unless the start ref has each one as your checkout does, and lists the files that are
+  not committed apart from the committed ones. Agents did this with a shell line before, which could
+  not tell the two apart.
+- **`create --check`** runs the refusals and creates nothing, so the agent learns all of this before it
+  asks you.
+- **`/monorepo-harness-spec`, `-plan` and `-build` settle the checkout before their first write**, on
+  all three adapters. The worktree rule, the agent-workflow skill, `docs/worktrees.md` and the
+  `/monorepo-harness-worktree` entry points say the same.
+
+### Upgrade Notes
+
+- `core/root-AGENTS.md` changed (the gotcha "Worktrees go through the harness script"): accept it in the
+  update's `AGENTS.md` merge step.
+- A script of your own that expects exit 1 for a branch in the main checkout must accept 5.
+
 ## [0.4.0-rc.61] - 2026-12-08
 
 ### Added

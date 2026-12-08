@@ -9,6 +9,9 @@ No arguments: run `list`.
 
 - Never build a worktree path and never call `git worktree` for a harness worktree yourself. The
   script owns the root (`~/.harness-worktrees/<repo-id>/<slug>`) and every safety rule.
+- Before you ask the developer about a worktree, run `create` with `--check`, and one
+  `--need <file>` for each input file of the stage: it creates nothing, so do not offer a move after
+  it.
 - After `create`, show the printed path and your agent's way to move work there, with the path
   filled in:
   - Claude Code: the developer types `/cd <path>` (the conversation continues there).
@@ -42,6 +45,8 @@ No arguments: run `list`.
 - Exit 1: the script refused; report its reason. Exit 3 is a setup problem (for example the root
   is not writable, or `HARNESS_WORKTREE_ROOT` points inside the repository): report it and never
   retry with `--force`.
+- Exit 5: the branch is checked out in the main checkout, so it gets no worktree. Show the reason and
+  ask whether to continue there. Never pick another branch name on your own.
 - Exit 4: the worktree exists at the printed path, but the copy or setup step failed. Show the
   path and the reasons, do not move there, and suggest `setup <slug>` once the cause is fixed.
   Never retry on your own.
