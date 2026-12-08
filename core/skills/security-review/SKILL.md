@@ -23,7 +23,7 @@ Does a deeper security audit than the general `pr-review` pass. It focuses on au
 3. **Find the originating task, if any.** For each file touched by the diff, check whether it falls under a workspace with `.agents/artifacts/index.md`; grep that index for a task whose summary or linked `1_spec.md` plausibly covers these files. On a match, read that task's `1_spec.md`, `2_plan.md`, the ADRs its spec's `## Architectural decisions` section links, and `4_verify.md` (if present). Pay close attention to access-gate expectations in `1_spec.md` (auth/ownership gates). If no match, skip that pass context and say so explicitly in the report — do not guess at intent.
 
 4. **Find the project's security skills.** Run
-   `bash .agents/monorepo-agents-harness/core/scripts/security-skills.sh <base-ref> [<head-ref>]`.
+   `bash .agents/monorepo-agents-harness/core/scripts/project-skills.sh security <base-ref> [<head-ref>]`.
    `<base-ref>` is the left side of the diff from step 2 (by default the default branch). Name
    `<head-ref>` when the diff does not end at `HEAD`. The script picks the skills by the `name` and
    `description` in their frontmatter, from the merge base only, so a skill added or changed by the

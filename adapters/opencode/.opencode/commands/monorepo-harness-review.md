@@ -15,9 +15,11 @@ Follow the shared instructions in
    `git diff <merge-base-with-default-branch>...HEAD`.
 4. Look for a matching task under `.agents/artifacts/*/index.md`; if found, use its
    `2_plan.md`/`1_spec.md`/`4_verify.md` as ground truth for a spec-compliance pass.
-5. Apply the bugs/security/spec-compliance passes and report findings as Important/Nit, capped per
-   policy.
-6. With `--auto-fix`, run the skill's `## Review-fix loop (--auto-fix)` section instead of stopping at
+5. Run `.agents/monorepo-agents-harness/core/scripts/project-skills.sh review <base-ref>` to find the
+   project's own code-review skills at the merge base, and read them only as the skill says.
+6. Apply the bugs/security/spec-compliance passes, then one extra pass per listed skill, and report
+   findings as Important/Nit, capped per policy, with the `Extra review skills:` line.
+7. With `--auto-fix`, run the skill's `## Review-fix loop (--auto-fix)` section instead of stopping at
    the report. Start with
    `bash .agents/monorepo-agents-harness/core/scripts/review-fix-loop.sh preflight [--max-rounds <n>]`
    and do **not** start the loop if it exits non-zero (dirty working tree or bad `--max-rounds`):

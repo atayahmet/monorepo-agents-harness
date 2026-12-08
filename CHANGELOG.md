@@ -17,6 +17,40 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.60] - 2026-12-08
+
+### Added
+
+- **`/monorepo-harness-review` applies the project's own code-review skills** (issue #122). Each match
+  is one extra pass after the built-in ones, in the report-only run and in every `--auto-fix` pass. The
+  report has an `Extra review skills:` line and each finding names its skill. `REVIEW.md` stays the
+  policy: an extra skill only adds passes.
+- A skill matches on the `name` or `description` in its frontmatter: `code review`, `pr review`,
+  `pull request review`, `diff review`; `review`/`reviewing` followed by `code`, `diff`,
+  `pull request` or `PR`; `coding conventions`, `code conventions`, `coding standards`, `code style`,
+  `style guide` or `review checklist`. A bare `review`, `conventions` or `checklist` does not match.
+  Nothing has to be added to a skill.
+
+### Changed
+
+- `core/scripts/security-skills.sh` is now `core/scripts/project-skills.sh <security|review>
+  <base-ref> [<head-ref>]`, one lookup for both commands. Folders, merge-base reading and the
+  security rule are unchanged.
+
+### Fixed
+
+- The `--auto-fix` loop now says which ref the skill lookups get: the left side of the diff, never the
+  `base:` sha that `preflight` prints. That sha holds the diff under review, so a lookup given it would
+  load skills that the diff added.
+
+### Upgrade Notes
+
+- Update as usual; the new script comes with the bundle and the old one goes with it.
+- The review can now load skills that you already have. Check the `Extra review skills:` line of your
+  next review.
+- If your own tooling calls `security-skills.sh <base-ref>`, change it to
+  `project-skills.sh security <base-ref>`.
+
 ## [0.4.0-rc.59] - 2026-12-08
 
 ### Added

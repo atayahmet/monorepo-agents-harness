@@ -1,32 +1,37 @@
 #!/usr/bin/env bash
-# security-skills — which project skills `security-review` applies as extra passes (issue #121).
-# Agent-agnostic.
+# project-skills — which project skills `security-review` (issue #121) and `pr-review` (issue #122) apply
+# as extra passes. Agent-agnostic.
 #
 # Usage (run from inside the project's git work tree):
-#   security-skills.sh <base-ref> [<head-ref>]     (<head-ref> defaults to HEAD)
+#   project-skills.sh <security|review> <base-ref> [<head-ref>]     (<head-ref> defaults to HEAD)
 #
 # Skills are listed and read from the merge base of the two refs, never from the work tree: the diff
 # under review must not be able to instruct its own reviewer. Candidates are <folder>/<name>/SKILL.md
 # in .agents/skills, .claude/skills, .codex/skills, .opencode/skill and .opencode/skills, plus the
 # `skill` components of .agents/.harness-map.json. The harness's own skills are never listed.
 #
-# A candidate matches on its frontmatter only (whole words, any case):
-#   name         security, owasp, vulnerability, vulnerabilities, threat model, secret scan
-#   description  security review/audit/check/checklist/scan, threat model, vulnerability scan,
-#                secret scan or owasp, in a sentence without not, never, no, cannot or n't
+# A candidate matches on its frontmatter only (whole words, any case). In the description, a sentence
+# with not, never, no, cannot or n't does not count.
+#   security  name         security, owasp, vulnerability, vulnerabilities, threat model, secret scan
+#             description  security review/audit/check/checklist/scan, threat model,
+#                          vulnerability scan, secret scan or owasp
+#   review    name or      code review, pr review, pull request review, diff review;
+#             description  review/reviewing [a|an|the|your] code, diff, pull request or PR;
+#                          coding conventions, code conventions, coding standards, code style,
+#                          style guide, review checklist
 #
 # Output:
 #   base: <sha>
 #   skill: <name> | <path> | matched=name|description | folder=unchanged|changed   (one per match)
-#   Extra security skills: <names>      or      Extra security skills: none found
+#   Extra <kind> skills: <names>      or      Extra <kind> skills: none found
 # `folder=changed` means the work tree differs from the base there, so nothing in it may be run.
 #
 # The script never writes anything. Exit codes: 0 = decided, 2 = usage error.
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '2,27p' "$0"; }
-die_usage() { echo "security-skills: $*" >&2; exit 2; }
+usage() { sed -n '2,29p' "$0"; }
+die_usage() { echo "project-skills: $*" >&2; exit 2; }
 
 FOLDERS='.agents/skills .claude/skills .codex/skills .opencode/skill .opencode/skills'
 MAP=.agents/.harness-map.json
@@ -89,16 +94,26 @@ harness_copy() {
   [ "$(git hash-object "$BUNDLE/core/skills/$1/SKILL.md")" = "$2" ]
 }
 
-# match_frontmatter - read a SKILL.md on stdin; print "<field>\t<name>" when it is a security skill.
+# match_frontmatter - read a SKILL.md on stdin; print "<field>\t<name>" when it is a skill of $KIND.
 match_frontmatter() {
-  LC_ALL=C awk '
+  LC_ALL=C awk -v kind="$KIND" '
     function clean(s) {
       gsub(/\t/, " ", s); sub(/^ +/, "", s); sub(/ +$/, "", s)
       if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2)
       return s
     }
     function words(s) { s = tolower(s); gsub(/[^a-z0-9]+/, " ", s); return " " s " " }
+    function review_phrase(w) {
+      return w ~ / (code|pr|pull request|diff) reviews? / \
+        || w ~ / review(s|ing)? ((a|an|the|your) )?(code|diffs?|pull requests?|prs?) / \
+        || w ~ / (coding conventions|code conventions|coding standards|code style|style guide|review checklist) /
+    }
+    function security_phrase(w) {
+      return w ~ / security (reviews?|audits?|checks?|checklists?|scans?|scanning) / \
+        || w ~ / (threat model(s|ing|ling)?|vulnerability scan(s|ning)?|secrets? scan(s|ning)?|owasp) /
+    }
     function by_name(s) {
+      if (kind == "review") return review_phrase(words(s))
       return words(s) ~ / (security|owasp|vulnerability|vulnerabilities|threat model(s|ing|ling)?|secrets? scan(s|ning)?) /
     }
     function by_description(s,    n, i, part, w) {
@@ -109,8 +124,7 @@ match_frontmatter() {
         if (tolower(part[i]) ~ /n\047t|n’t/) continue
         w = words(part[i])
         if (w ~ / (not|never|no|cannot) /) continue
-        if (w ~ / security (reviews?|audits?|checks?|checklists?|scans?|scanning) /) return 1
-        if (w ~ / (threat model(s|ing|ling)?|vulnerability scan(s|ning)?|secrets? scan(s|ning)?|owasp) /) return 1
+        if (kind == "review" ? review_phrase(w) : security_phrase(w)) return 1
       }
       return 0
     }
@@ -159,7 +173,7 @@ SEEN=" "
 LINES=""
 NAMES=""
 
-# consider <entry-name> <SKILL.md path> - record the skill when it is a project security skill.
+# consider <entry-name> <SKILL.md path> - record the skill when it is a project skill of $KIND.
 consider() {
   local md folder scope key found field name
   md="$(resolve "$2")" || return 0
@@ -184,8 +198,10 @@ consider() {
 case "${1:-}" in
   -h|--help) usage; exit 0 ;;
   "") usage >&2; exit 2 ;;
+  security|review) KIND="$1"; shift ;;
+  *) die_usage "unknown kind '$1' (use security or review)" ;;
 esac
-[ $# -le 2 ] || die_usage "too many arguments"
+[ $# -ge 1 ] && [ $# -le 2 ] || die_usage "needs <base-ref> [<head-ref>] after the kind"
 
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || die_usage "not inside a git work tree"
 cd "$top" || die_usage "cannot enter $top"
@@ -218,4 +234,4 @@ if [ -n "$(entry "$MAP")" ]; then
 fi
 
 printf '%s' "$LINES"
-echo "Extra security skills: ${NAMES:-none found}"
+echo "Extra $KIND skills: ${NAMES:-none found}"
