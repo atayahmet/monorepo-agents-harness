@@ -183,6 +183,27 @@ new_fixture; base="$(head_sha)"
 edit_file tests/fixtures/seed.sql
 is   "a test fixture does not need a decision" "$(code decision-due "$base")" "0"
 
+# The four nits of the review of issue #124.
+for f in requirements/base.txt services/api/requirements/prod.txt alembic/versions/1a2b_add_role.py \
+         k8s/overlays/test/deployment.yaml environments/test/main.tfvars config/test/.env \
+         docker-compose.test.yml .env.test.local; do
+  new_fixture; commit_file "$f"; base="$(head_sha)"
+  edit_file "$f"
+  is   "a change to $f needs a decision" "$(code decision-due "$base")" "1"
+done
+
+# Test code stays free, also inside a deployment folder.
+for f in deploy/release.test.ts deploy/__tests__/release.js k8s/tests/render.sh; do
+  new_fixture; base="$(head_sha)"
+  edit_file "$f"
+  is   "test code $f does not need a decision" "$(code decision-due "$base")" "0"
+done
+
+new_fixture; commit_file package.json; commit_file sub/x.txt; base="$(head_sha)"
+( cd "$FIXTURE" && git config diff.relative true ); edit_file package.json
+is   "diff.relative does not hide a file outside the current folder" \
+  "$( cd "$FIXTURE/sub" && bash "$HELPER" decision-due "$base" >/dev/null 2>&1; echo $? )" "1"
+
 new_fixture
 is   "decision-due without a ref is a usage error" "$(code decision-due)" "2"
 is   "decision-due with a bad ref is a usage error" "$(code decision-due no-such-ref)" "2"

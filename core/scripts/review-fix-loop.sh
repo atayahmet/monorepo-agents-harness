@@ -23,7 +23,8 @@
 #                                   since <round-start> (committed, staged, unstaged, untracked,
 #                                   deleted or renamed) touches a lockfile, a dependency manifest, a
 #                                   migration or schema file, an env file, or a deployment or CI file.
-#                                   Such a fix needs the developer's decision. Test files do not count.
+#                                   Such a fix needs the developer's decision. Test files do not
+#                                   count, except env and deployment files used by a test setup.
 #
 # The script never commits, pushes or edits anything.
 #
@@ -74,11 +75,28 @@ sensitive_reason() {
 }
 
 # decision_reason <path> - print why a fix to this path needs a decision, or nothing.
+# The order matters: a `test` folder or name can mean the test environment, so env and deployment
+# files are matched before test files are skipped.
 decision_reason() {
   local p b
-  is_test_file "$1" && return
   p="/$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   b="${p##*/}"
+  case "$b" in
+    .env|.env.*|*.env|.envrc) echo "env file"; return ;;
+    dockerfile|dockerfile.*|*.dockerfile|docker-compose*.yml|docker-compose*.yaml|compose.yml|\
+    compose.yaml|compose.*.yml|compose.*.yaml|.gitlab-ci.yml|bitbucket-pipelines.yml|jenkinsfile|\
+    azure-pipelines.yml|*.tf|*.tfvars|vercel.json|netlify.toml|wrangler.toml|fly.toml|\
+    serverless.yml|procfile|render.yaml|app.yaml) echo "deployment or CI file"; return ;;
+  esac
+  # Inside a deployment folder only test code is free; a folder named `test` is an environment.
+  case "$p" in
+    */.github/workflows/*|*/.github/actions/*|*/.circleci/*|*/k8s/*|*/kubernetes/*|*/helm/*|\
+    */deploy/*)
+      case "$p" in */tests/*|*/__tests__/*) return ;; esac
+      case "$b" in *.test.*|*.spec.*|*_test.*|test_*) return ;; esac
+      echo "deployment or CI file"; return ;;
+  esac
+  is_test_file "$1" && return
   case "$b" in
     package-lock.json|npm-shrinkwrap.json|pnpm-lock.yaml|yarn.lock|bun.lockb|bun.lock|go.sum|\
     cargo.lock|gemfile.lock|composer.lock|poetry.lock|uv.lock|pipfile.lock|podfile.lock|\
@@ -87,17 +105,11 @@ decision_reason() {
     pipfile|go.mod|cargo.toml|gemfile|*.gemspec|composer.json|pom.xml|build.gradle|\
     build.gradle.kts|settings.gradle|settings.gradle.kts|libs.versions.toml|package.swift|podfile|\
     pubspec.yaml|*.csproj|packages.config|mix.exs|deno.json) echo "dependency manifest"; return ;;
-    .env|.env.*|*.env|.envrc) echo "env file"; return ;;
     *.sql|*.prisma|schema.rb) echo "schema or migration"; return ;;
-    dockerfile|dockerfile.*|*.dockerfile|docker-compose*.yml|docker-compose*.yaml|compose.yml|\
-    compose.yaml|compose.*.yml|compose.*.yaml|.gitlab-ci.yml|bitbucket-pipelines.yml|jenkinsfile|\
-    azure-pipelines.yml|*.tf|*.tfvars|vercel.json|netlify.toml|wrangler.toml|fly.toml|\
-    serverless.yml|procfile|render.yaml|app.yaml) echo "deployment or CI file"; return ;;
   esac
   case "$p" in
-    */migrations/*|*/migration/*|*/migrate/*) echo "schema or migration" ;;
-    */.github/workflows/*|*/.github/actions/*|*/.circleci/*|*/k8s/*|*/kubernetes/*|*/helm/*|\
-    */deploy/*) echo "deployment or CI file" ;;
+    */requirements/*.txt) echo "dependency manifest" ;;
+    */migrations/*|*/migration/*|*/migrate/*|*/alembic/versions/*) echo "schema or migration" ;;
   esac
 }
 
@@ -190,10 +202,12 @@ case "$CMD" in
     # from any folder.
     # Commits, the index and the disk are read apart: a staged change that was undone only on disk
     # still goes into the next commit.
-    changed="$( { git -c core.quotePath=false diff --no-renames --name-only "$from" HEAD 2>/dev/null
-                  git -c core.quotePath=false diff --cached --no-renames --name-only "$from" 2>/dev/null
-                  git -c core.quotePath=false diff --no-renames --name-only "$from" 2>/dev/null
-                  git -c core.quotePath=false ls-files --others --exclude-standard --full-name :/ \
+    # diff.relative=false: a user setting must not limit the list to the current folder.
+    q="-c core.quotePath=false -c diff.relative=false"
+    changed="$( { git $q diff --no-renames --name-only "$from" HEAD 2>/dev/null
+                  git $q diff --cached --no-renames --name-only "$from" 2>/dev/null
+                  git $q diff --no-renames --name-only "$from" 2>/dev/null
+                  git $q ls-files --others --exclude-standard --full-name :/ \
                     2>/dev/null; } | sort -u )"
     hits=""
     while IFS= read -r f; do
