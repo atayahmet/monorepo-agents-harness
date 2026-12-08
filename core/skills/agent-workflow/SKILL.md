@@ -123,6 +123,37 @@ a legacy task: it produces no warning and stays valid, because the check may rea
 exists but cannot prove the test really ran first. Do not turn this into a hard gate without evidence
 from real tasks.
 
+## Start from the default branch
+
+A new intent or spec starts from a fresh default branch, not from whatever is checked out. Run this
+before `/monorepo-harness-spec` or an intent capture writes anything, the session log and todo
+included:
+
+`bash <bundle>/core/scripts/sync-default-branch.sh [--need <file>]... [--keep-for <1_spec.md>]`
+
+- `--need`: each input file the command was given (an intent).
+- `--keep-for`: only when the developer is revising an existing spec. Its branch is kept while the
+  default branch does not have that file.
+
+| Exit | What you do |
+| --- | --- |
+| 0 | Repeat the printed line, then go on. After a switch, re-read the root and workspace instructions. |
+| 1 | Nothing changed. Say why, then ask: fix it and run the command again, or go on from the current branch. |
+| 4 | Ask the question the message raises. On a yes, run it again with the same arguments plus the flag it names. |
+| 5 | Ask: "This session is in a worktree. Switch to the main checkout and activate the default branch?" |
+| 2, 3 | Report the message and ask how to go on. |
+
+- **Yes to the worktree question:** print the main checkout path (the script's output) and the command
+  that moves the session there (`docs/worktrees.md`, "Move work into the worktree"). Do **not** run
+  the move, and run no stage until the session is in the main checkout. There the check runs again.
+- **No:** say in one line that you go on in the worktree.
+- **Do not run the check** when you moved this session into a worktree for the current stage: the
+  developer has just chosen that worktree.
+- **Nobody to answer** (an unattended run): in a worktree, go on there and say so; on exit 1 or 4,
+  stop.
+- Never stash, discard, merge, rebase or reset to make the check pass.
+- A spec written on plan-mode exit, `-plan` and `-build` do not run it: they stay on the task branch.
+
 ## Phase 1 — `1_spec.md` (via `/monorepo-harness-spec`, or on plan-mode exit)
 
 When plan mode is approved (e.g., `ExitPlanMode` is invoked on Claude Code, or the user runs
@@ -130,6 +161,8 @@ When plan mode is approved (e.g., `ExitPlanMode` is invoked on Claude Code, or t
 create the directory and write `1_spec.md` — the "what": the contract and acceptance criteria. The
 spec is written **before** the plan, matching the AI-native SDLC order (`intent → spec → plan`:
 Design precedes Build); `2_plan.md` (the "how") then builds against this spec in Phase 2.
+
+Through `/monorepo-harness-spec`, first apply "Start from the default branch" above.
 
 **Before writing it**, four checks:
 

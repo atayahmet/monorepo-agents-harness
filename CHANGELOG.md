@@ -17,6 +17,30 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.61] - 2026-12-08
+
+### Added
+
+- **`/monorepo-harness-spec` and intent capture start from an up-to-date default branch** (issue
+  #123). Before anything is written, `core/scripts/sync-default-branch.sh` switches the main checkout
+  to the default branch and fast-forwards it, and says so in one line. On the default branch it only
+  fast-forwards.
+- It changes nothing and asks on uncommitted changes, unpushed commits, a detached head, a merge,
+  rebase, cherry-pick, revert or bisect in progress, a diverged default branch, no remote or a failed
+  fetch, and an intent that exists only on the current branch. It never rebases, resets, stashes or
+  deletes, and never overwrites an ignored file.
+- In a worktree it asks first. On a yes it prints the main checkout and the command that moves the
+  session; the developer runs it.
+- Revising a spec that the default branch does not have keeps the current branch.
+
+Unchanged: `--approve`, `--reject`, `review`, `--pr`, `-plan`, `-build`, `-intent-dispatch` and a
+spec written on plan-mode exit.
+
+### Upgrade Notes
+
+- Behavior change: the two commands now leave a clean, pushed feature branch for the default branch.
+  There is no setting that turns this off. Run `/monorepo-harness-update` as usual; nothing else to do.
+
 ## [0.4.0-rc.60] - 2026-12-08
 
 ### Added
