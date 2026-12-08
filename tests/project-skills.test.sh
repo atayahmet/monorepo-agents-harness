@@ -319,9 +319,10 @@ says "review scripts run only on an unchanged folder" "$(flat "$PR")" 'only when
 says "the review report carries the line" "$PR" '`Extra review skills: <names>`'
 says "findings name their skill" "$(flat "$PR")" 'Name the skill next to each finding that comes from it.'
 LOOP="$(awk '/^## Review-fix loop \(--auto-fix\)/{on=1; next} /^## /{on=0} on' "$REPO/core/skills/pr-review/SKILL.md")"
+SHARED="$(cat "$REPO/core/skills/pr-review/review-fix-loop.md" 2>/dev/null)"
 says "the loop runs both lookups" "$(flat "$LOOP")" 'project-skills.sh review'
 says "the loop names the security lookup" "$(flat "$LOOP")" 'project-skills.sh security'
-says "the loop forbids the preflight sha" "$(flat "$LOOP")" 'never the `base:` sha that `preflight` printed'
+says "the loop forbids the preflight sha" "$(flat "$SHARED")" 'never the `base:` sha that `preflight` printed'
 says "pass 0 runs every workflow step" "$LOOP" 'steps 1–6'
 quiet "no old script name is left" "$(cd "$REPO" && cat core/skills/*/SKILL.md adapters/*/.*/commands/*.md adapters/codex/.agents/skills/*/SKILL.md PORTABILITY.md core/install-manifest.txt)" 'security-skills.sh'
 body() { awk 'NR==1 && /^---/ {fm=1; next} fm && /^---/ {fm=0; next} !fm' "$1"; }
@@ -335,7 +336,8 @@ for cmd in review security-review; do
     "$(body "$REPO/adapters/codex/.agents/skills/monorepo-harness-$cmd/SKILL.md")" "$claude"
 done
 says "the security entry point keeps report-only" \
-  "$(body "$REPO/adapters/claude-code/.claude/commands/monorepo-harness-security-review.md")" 'Produce a report only'
+  "$(body "$REPO/adapters/claude-code/.claude/commands/monorepo-harness-security-review.md")" \
+  'Without `--auto-fix` this produces a report only'
 says "the script is an install row" "$(cat "$REPO/core/install-manifest.txt")" 'core/scripts/project-skills.sh'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
