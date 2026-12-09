@@ -17,6 +17,32 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.65] - 2026-12-09
+
+### Added
+
+- **Self-approval for a one-maintainer project** (issue #135). The forge refuses a review on one's own
+  PR, so `/monorepo-harness-intent --approve` could not finish there. Now the developer can set
+  `self_approval: true` in `.agents/tracker.md` by hand. When `forge.sh self-approval <ref>` then
+  confirms that the PR author is the logged-in forge user (GitHub and GitLab), `--approve` skips
+  `forge.sh approve`, writes `Notes: self-approved` in the `## Review` section, and asks the merge
+  question. `task-state.sh merge-intent-pr` and `check-intent-approved` accept that PR, so
+  `/monorepo-harness-intent-dispatch` does not stop on the missing review.
+- **`forge.sh self-approval <ref>`**: read-only. Exit 0 when both locks hold, 1 when not, 3 when the
+  author or the user cannot be read.
+
+### Changed
+
+- The gates still refuse a PR when a reviewer asked for changes, when the intent file lacks
+  `status: approved` and the `self-approved` Review note, and when the board cannot be read. Any PR
+  written by someone else still needs a real approving review.
+
+### Upgrade Notes
+
+- Nothing is required. A project where the author is the only reviewer can add `self_approval: true` to
+  `.agents/tracker.md` (no script writes that field). A project with other reviewers should not. The
+  follow-up is in `changelogs/version-0.4.0-rc.65.md`.
+
 ## [0.4.0-rc.64] - 2026-12-08
 
 ### Added

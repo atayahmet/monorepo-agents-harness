@@ -75,7 +75,7 @@ label (creation is GitHub-only, whatever forge the PR is on); a single phase get
 reuses the one the intent already records. It appends the epic and every phase key to the intent's
 `## Dispatch` block. Last, it
 asks **"Merge the intent PR (#N) now?"** and merges it only on a yes
-(`task-state.sh merge-intent-pr --yes`, which re-checks that the PR really carries an approving review
+(`task-state.sh merge-intent-pr --yes`, which re-checks that the PR really carries an approving review, or is self-approved in a project that opted in,
 and merges with a merge commit only). The PR itself does not have to be on GitHub: those reads go
 through `core/scripts/forge.sh`, which decides GitHub / GitLab / Bitbucket / Gitea from the PR's own
 host and reaches it with that platform's CLI or REST, using a token the project already exports. If

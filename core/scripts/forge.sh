@@ -18,6 +18,8 @@
 #   create  --head <b>   open a pull request for a pushed branch, or hand the plan back; --explain to see it
 #   default-branch       print the branch a PR targets when --base is absent (origin/HEAD, main, master)
 #   approve <ref>        submit one approving review on the PR, or refuse; --explain to see the plan
+#   self-approval <ref>  may this PR be self-approved? exit 0 only when the project opted in AND the PR
+#                        author is the logged-in user; read-only (exit 1 = no, 3 = cannot tell)
 #   merge   <ref>        merge the PR with a merge commit, or refuse; --explain to see the plan only
 #   paste   <ref>        print the developer-facing manual steps for this forge
 #
@@ -29,6 +31,7 @@
 #   forge.sh create --head <branch> --title <text> (--body <text> | --body-file <file>) [--base <branch>]
 #                   [--draft] [--yes] [--open] [--copy] [--explain]
 #   forge.sh approve <ref> [--body <text>] [--yes] [--explain]
+#   forge.sh self-approval <ref>
 #   forge.sh merge <ref> [--explain]
 #   forge.sh paste <ref>
 #
@@ -105,6 +108,13 @@
 #   - An approval is CONFIRMED, never assumed: `approve` re-reads the review board after writing and
 #     reports an unconfirmable write as unconfirmed. It never merges, and it never reports an
 #     approval the forge did not record.
+#
+# Self-approval (issue #135): GitHub refuses a review on one's own PR, so a one-maintainer project can
+# never satisfy the approving-review gate. `self-approval` answers whether the gate may be swapped for
+# the developer's in-turn yes. Both locks must hold: `self_approval: true` in <repo-root>/.agents/tracker.md,
+# which the DEVELOPER sets by hand (no script writes it), and the PR author equal to the logged-in
+# forge user, both read from the forge. GitHub and GitLab only, over the cli or rest rung; any other
+# forge exits 3 and keeps the real-review rule. It never writes, comments or reviews.
 #
 # Exit codes: 0 = done (resolved / probed / read / listed / opened / approved / merged / already in that
 #             state), 1 = refused or failed (the reason is on stderr), 2 = usage error, 3 = NOT DONE
@@ -672,6 +682,55 @@ rest_merge() {
   esac
 }
 
+# --- self-approval --------------------------------------------------------------------------------
+# cli_author / cli_viewer - the PR author's login and the logged-in user's login through the platform
+# CLI. Empty output is "could not read", which the caller turns into exit 3, never into a match.
+cli_author() {
+  case "$1" in
+    github) gh pr view "$2" --json author -q .author.login 2>/dev/null ;;
+    gitlab) glab mr view "$2" -F json 2>/dev/null | jq -r '.author.username // empty' 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
+cli_viewer() {
+  case "$1" in
+    github) gh api user -q .login 2>/dev/null ;;
+    gitlab) glab api user 2>/dev/null | jq -r '.username // empty' 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
+# rest_author <platform> <host> <id> <project> / rest_viewer <platform> <host> - the same two reads over REST.
+rest_author() {
+  local p="$1" host="$2" id="$3" body
+  case "$p" in
+    github)
+      body="$(rest_get "$p" "$host" "/repos/$4/pulls/$id")" || return 1
+      printf '%s' "$body" | jq -r '.user.login // empty' 2>/dev/null ;;
+    gitlab)
+      body="$(rest_get "$p" "$host" "/projects/$(url_encode "$4")/merge_requests/$id")" || return 1
+      printf '%s' "$body" | jq -r '.author.username // empty' 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
+rest_viewer() {
+  local p="$1" host="$2" body
+  case "$p" in
+    github) body="$(rest_get "$p" "$host" "/user")" || return 1
+            printf '%s' "$body" | jq -r '.login // empty' 2>/dev/null ;;
+    gitlab) body="$(rest_get "$p" "$host" "/user")" || return 1
+            printf '%s' "$body" | jq -r '.username // empty' 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
+# self_approval_opt_in - 0 when the developer's own `self_approval: true` is in tracker.md. Read only;
+# nothing in this harness writes that field.
+self_approval_opt_in() {
+  local v
+  v="$(frontmatter_field "$(root)/.agents/tracker.md" self_approval 2>/dev/null || true)"
+  v="$(printf '%s' "$v" | sed -e 's/[[:space:]]*#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s/^[\"']//" -e "s/[\"']\$//" | tr '[:upper:]' '[:lower:]')"
+  [ "$v" = "true" ]
+}
+
 # --- approve --------------------------------------------------------------------------------------
 # One approving review, and nothing else. Unlike `merge`, this command exists to MAKE the unchanged
 # merge gate satisfiable on a forge that records reviews, instead of letting a text field stand in
@@ -1035,7 +1094,7 @@ create_local_aids() {
 cmd="${1:-}"
 [ -n "$cmd" ] || usage
 case "$cmd" in
-  resolve|probe|state|reviews|merge|approve|create|default-branch|paste) shift ;;
+  resolve|probe|state|reviews|merge|approve|self-approval|create|default-branch|paste) shift ;;
   issues) shift ;;
   -h|--help) print_usage; exit 0 ;;
   *) echo "forge: unknown subcommand: $cmd" >&2; usage ;;
@@ -1352,6 +1411,40 @@ case "$cmd" in
     fi
     printf 'forge: approved PR %s on %s by %s via %s: %s\n' \
       "$PRID" "$PLATFORM" "$confirmed" "$write_mech" "$plan"
+    exit 0
+    ;;
+
+  self-approval)
+    need_ref
+    st=0; normalize_ref "$ref_arg" || st=$?
+    [ "$st" -eq 1 ] && { echo "forge: '$ref_arg' names no pull request" >&2; exit 2; }
+    [ "$st" -eq 2 ] && { echo "forge: '$ref_arg' is not a PR ref this harness can read" >&2; exit 2; }
+    resolve_forge "$ref_arg" || true
+    [ "$PLATFORM" = "unknown" ] && not_done "the forge of '$ref_arg' could not be resolved - pass --forge or ask the developer"
+    [ -n "$PRID" ] || { echo "forge: '$ref_arg' names a repository, not a pull request" >&2; exit 2; }
+    [ -n "$PROJECT" ] || not_done "no repository for this pull request - pass a ref like owner/name#$PRID or the PR URL"
+    if ! self_approval_opt_in; then
+      echo "forge: self-approval refused - this project has not opted in: the developer sets 'self_approval: true' in .agents/tracker.md by hand, and the PR then needs a real approving review" >&2
+      exit 1
+    fi
+    case "$PLATFORM" in
+      github|gitlab) : ;;
+      *) not_done "self-approval cannot be verified on $PLATFORM - the PR still needs a real approving review" ;;
+    esac
+    probe_read "$PLATFORM" "$HOST" || not_done "the harness cannot reach PR $PRID on $PLATFORM, so it cannot verify the author - the PR still needs a real approving review"
+    author=""; viewer=""
+    case "$MECHANISM" in
+      cli)  author="$(cli_author "$PLATFORM" "$PRID" || true)";  viewer="$(cli_viewer "$PLATFORM" || true)" ;;
+      rest) author="$(rest_author "$PLATFORM" "$HOST" "$PRID" "$PROJECT" || true)"; viewer="$(rest_viewer "$PLATFORM" "$HOST" || true)" ;;
+    esac
+    [ -n "$author" ] || not_done "could not read the author of PR $PRID on $PLATFORM - the PR still needs a real approving review"
+    [ -n "$viewer" ] || not_done "could not read the logged-in user on $PLATFORM - the PR still needs a real approving review"
+    a_lc="$(printf '%s' "$author" | tr '[:upper:]' '[:lower:]')"; v_lc="$(printf '%s' "$viewer" | tr '[:upper:]' '[:lower:]')"
+    if [ "$a_lc" != "$v_lc" ]; then
+      echo "forge: self-approval refused - $viewer is not the author of PR $PRID ($author), so another person can review it" >&2
+      exit 1
+    fi
+    printf 'forge: self-approval ok author=%s viewer=%s\n' "$author" "$viewer"
     exit 0
     ;;
 

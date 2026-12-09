@@ -185,7 +185,10 @@ test enforces the boundary.
   section on each PR's own branch, submits a real approving review through `core/scripts/forge.sh
   approve` (cli/rest; MCP/skill forges hand off at exit 3 and the approval is never inferred from
   the file), and merges through `task-state.sh merge-intent-pr --yes` only on a separate consent and
-  only when the PR carries a real approving review — the unchanged gate is never swapped. The same
+  only when the PR carries a real approving review. The one other way through is self-approval
+  (issue #135): a project that sets `self_approval: true` in `.agents/tracker.md` by hand, where
+  `forge.sh self-approval` confirms the PR author is the logged-in user, skips the forge review and
+  records `Notes: self-approved`; the gate never reads a file line on its own. The same
   shape as reject: consent questions, batch reporting with partial truth, no write without an in-turn
   yes, and stopping to hand off to `/monorepo-harness-intent-dispatch` rather than running dispatch
   inline.

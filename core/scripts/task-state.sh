@@ -369,6 +369,54 @@ approval_from_pr() {
   printf '%s\t%s\n' "$(printf '%s' "$ok" | cut -f1)" "$(printf '%s' "$ok" | cut -f3 | cut -c1-10)"
 }
 
+# review_self_approved <intent.md> — 0 when the intent's own `## Review` section has a `Notes:` line that
+# starts with "self-approved". A line under any other heading does not count.
+review_self_approved() {
+  awk '
+    /^##[[:space:]]+Review[[:space:]]*$/ { in_r = 1; next }
+    /^##[[:space:]]/ { in_r = 0 }
+    in_r && /^[-*][[:space:]]*Notes:[[:space:]]*self-approved/ { found = 1 }
+    END { exit found ? 0 : 1 }
+  ' "$1"
+}
+
+# self_approval_from_pr <pr-ref> <intent.md> — 0 and prints the author's login when a PR with NO approving
+# review may stand on the developer's own decision (issue #135). Every lock must hold:
+#   - the board is readable and no reviewer's latest review requests changes,
+#   - forge.sh says the project opted in (`self_approval: true` in .agents/tracker.md, set by hand) and
+#     the PR author is the logged-in forge user, both read from the forge,
+#   - the intent says `status: approved` and its `## Review` section says `Notes: self-approved`.
+# The file lines alone are never enough - they are written by the agent - so they only confirm what the
+# opt-in and the forge's identity already allow. Callers reach this only after approval_from_pr said 1.
+self_approval_from_pr() {
+  local rows out login
+  rows="$(latest_reviews "$1")" || return 1
+  if printf '%s\n' "$rows" | awk -F'\t' '$2 == "CHANGES_REQUESTED" || $2 == "REQUEST_CHANGES" { f = 1 } END { exit f ? 0 : 1 }'; then
+    return 1
+  fi
+  [ "$(frontmatter_field "$2" status || true)" = "approved" ] || return 1
+  review_self_approved "$2" || return 1
+  out="$(bash "$FORGE" self-approval "$1" 2>/dev/null)" || return 1
+  login="$(printf '%s' "$out" | sed -n 's/.*author=\([^ ]*\) .*/\1/p')"
+  [ -n "$login" ] || return 1
+  printf '%s' "$login"
+}
+
+# resolve_gate <pr-ref> <intent.md> — the one answer both subcommands use. Sets gate_kind (real|self) and
+# gate_who/gate_date and returns 0 when the PR may be merged; 1 when it may not; 2 when the board could not
+# be read (UNKNOWN: the self-approval is never tried then).
+gate_kind=""; gate_who=""; gate_date=""
+resolve_gate() {
+  local st=0 a
+  a="$(approval_from_pr "$1")" || st=$?
+  case "$st" in
+    0) gate_kind="real"; gate_who="$(printf '%s' "$a" | cut -f1)"; gate_date="$(printf '%s' "$a" | cut -f2)"; return 0 ;;
+    1) if gate_who="$(self_approval_from_pr "$1" "$2")"; then gate_kind="self"; gate_date=""; return 0; fi
+       return 1 ;;
+    *) return "$st" ;;
+  esac
+}
+
 # pr_ref_from_intent <file> — the intent's own `pr:` field, passed through forge.sh's ref reader so
 # the value is understood the same way in both places. The template ships the field as a placeholder,
 # and a PR URL may name a different repository than the current one. Returns 1 when there is no PR to
@@ -431,7 +479,13 @@ case "$cmd" in
             "$pr_ref" "$(printf '%s' "$approval" | cut -f1)" "$(printf '%s' "$approval" | cut -f2)" "$path"
           exit 0 ;;
         2) fail "the approval on PR '$pr_ref' could not be read, so it is UNKNOWN — not approved and not refused. Answer in this turn, or merge it on the forge yourself; this gate will not read an intent file in place of a human decision" ;;
-        *) : ;;
+        *)
+          # No approving review. The one other way in is the self-approval path (issue #135): the
+          # project opted in and the PR author is the only reviewer. Anything short of that refuses below.
+          if self_login="$(self_approval_from_pr "$pr_ref" "$path")"; then
+            printf 'task-state: intent approved (source: PR %s, self-approved by %s) — %s\n' "$pr_ref" "$self_login" "$path"
+            exit 0
+          fi ;;
       esac
     fi
     value="$(frontmatter_field "$path" status || true)"
@@ -566,18 +620,23 @@ case "$cmd" in
       }
       printf 'forge: %s\n' "$forge_out"
       # The approval the developer is being shown has to be read from the same board, not asserted.
-      if ! approval="$(approval_from_pr "$pr_ref")"; then
+      gate_status=0; resolve_gate "$pr_ref" "$path" || gate_status=$?
+      if [ "$gate_status" -ne 0 ]; then
         fail "refusing to plan a merge of PR '$pr_ref' — it carries no approving review. Merging an intent nobody approved is the one mistake this command exists to prevent"
       fi
-      printf 'task-state: %s — approved by %s on %s\n' "$cmd" \
-        "$(printf '%s' "$approval" | cut -f1)" "$(printf '%s' "$approval" | cut -f2)"
+      if [ "$gate_kind" = "self" ]; then
+        printf 'task-state: %s — self-approved by %s (no approving review: the project opted in and the PR author is the only reviewer)\n' "$cmd" "$gate_who"
+      else
+        printf 'task-state: %s — approved by %s on %s\n' "$cmd" "$gate_who" "$gate_date"
+      fi
       echo "task-state: $cmd — nothing merged. Re-run with --yes only after the developer answers yes in this turn"
       exit 0
     fi
     # --yes given: the approval is still re-read here, so a caller cannot pass --yes to skip the gate.
     # forge.sh re-reads the state, refuses a closed or conflicting PR, and reports a REST merge only
     # when the response itself confirms it.
-    if ! approval="$(approval_from_pr "$pr_ref")"; then
+    gate_status=0; resolve_gate "$pr_ref" "$path" || gate_status=$?
+    if [ "$gate_status" -ne 0 ]; then
       fail "refusing to merge PR '$pr_ref' — it carries no approving review. Merging an intent nobody approved is the one mistake this command exists to prevent"
     fi
     merge_status=0
@@ -589,7 +648,11 @@ case "$cmd" in
       [ "$merge_status" -eq 3 ] && exit 3
       exit 1
     fi
-    echo "task-state: $cmd — merged PR $pr_ref, approved by $(printf '%s' "$approval" | cut -f1) — $path"
+    if [ "$gate_kind" = "self" ]; then
+      echo "task-state: $cmd — merged PR $pr_ref, self-approved by $gate_who — $path"
+    else
+      echo "task-state: $cmd — merged PR $pr_ref, approved by $gate_who — $path"
+    fi
     ;;
   check-kb)
     dir="$path"

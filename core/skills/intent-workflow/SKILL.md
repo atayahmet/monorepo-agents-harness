@@ -1,6 +1,6 @@
 ---
 name: intent-workflow
-description: "Capture a stakeholder's problem description as an intent file before it becomes a plan-mode task - with --pr [--draft], also pushing the intent/<slug> branch and opening its pull request on the project's forge (forge.sh create) and recording pr: on the intent - querying the repo-root knowledge base (kb-index.sh query) for prior art when capturing or reviewing, let a product owner or manager review pending intents and approve or reject them, approve an intent from its PR link (/monorepo-harness-intent --approve) by recording status: approved plus a Review section on the PR branch and submitting a real approving review on the forge so the unchanged merge gate passes, reject an intent from its PR link (/monorepo-harness-intent --reject) by recording status: rejected plus a Review section on the PR branch and merging it without a PR approval, and dispatch an approved intent into scoped phases with one tracker issue per phase - filing a single parent issue that groups them when there is more than one, asking first whether the work is already open and whether the intent's PR should be merged, and recording every issue it filed back on the intent - writing no spec, plan or task directory of its own. Use when the user types /monorepo-harness-intent or /monorepo-harness-intent-dispatch, describes a new feature/problem without being in an active coding task, asks to review pending intents, asks to capture an intent and open its PR (/monorepo-harness-intent --pr), asks to approve an intent from its PR link, asks to reject an intent from its PR link, or asks to turn an approved intent into work."
+description: "Capture a stakeholder's problem description as an intent file before it becomes a plan-mode task - with --pr [--draft], also pushing the intent/<slug> branch and opening its pull request on the project's forge (forge.sh create) and recording pr: on the intent - querying the repo-root knowledge base (kb-index.sh query) for prior art when capturing or reviewing, let a product owner or manager review pending intents and approve or reject them, approve an intent from its PR link (/monorepo-harness-intent --approve) by recording status: approved plus a Review section on the PR branch and submitting a real approving review on the forge so the unchanged merge gate passes (or, in a project that opted in where the PR author is the only reviewer, recording a self-approval instead), reject an intent from its PR link (/monorepo-harness-intent --reject) by recording status: rejected plus a Review section on the PR branch and merging it without a PR approval, and dispatch an approved intent into scoped phases with one tracker issue per phase - filing a single parent issue that groups them when there is more than one, asking first whether the work is already open and whether the intent's PR should be merged, and recording every issue it filed back on the intent - writing no spec, plan or task directory of its own. Use when the user types /monorepo-harness-intent or /monorepo-harness-intent-dispatch, describes a new feature/problem without being in an active coding task, asks to review pending intents, asks to capture an intent and open its PR (/monorepo-harness-intent --pr), asks to approve an intent from its PR link, asks to reject an intent from its PR link, or asks to turn an approved intent into work."
 ---
 # Intent Capture, Review, Reject, and Dispatch
 
@@ -235,6 +235,16 @@ an intent that travels as a pull request. The intent file becomes the decision r
 approving review is submitted on the forge so the unchanged `merge-intent-pr` gate passes, and the
 PR is merged only on a separate yes. The approval is never inferred from `status: approved` alone.
 
+**One exception: self-approval (issue #135).** In a project with one maintainer the PR author is the
+only possible reviewer, and the forge refuses a review on one's own PR (GitHub: `Can not approve your
+own pull request`). The developer can opt in by hand with `self_approval: true` in
+`.agents/tracker.md` — **you never write that field**. A PR is then *self-approvable* only when
+`bash .agents/monorepo-agents-harness/core/scripts/forge.sh self-approval <ref>` exits 0: the opt-in is
+on **and** the forge says the PR author is the logged-in user. For such a PR the decision is the
+developer's yes in step 3 and the `## Review` section, no forge review is submitted, and the merge gate
+accepts it (see steps 4–6). Exit 1 (no opt-in, or another author) and exit 3 (cannot tell) mean the
+normal path: a real approving review. A PR written by someone else always needs one; the opt-in is the developer's statement that they are the only reviewer, so a project with other reviewers must not set it.
+
 1. **Accept one or more intent PR links** (full URLs or `#N` refs). Per PR: resolve the ref
    through `core/scripts/forge.sh`'s ref reader (do not parse refs yourself), fetch that PR's head
    branch, and resolve the `intent_*.md` file(s) the PR changes relative to its base branch. No
@@ -252,17 +262,23 @@ PR is merged only on a separate yes. The approval is never inferred from `status
    - The PR is already merged → **skip** the git and forge operations and say so; the intent file
      is untouched.
 3. **One batch consent, plus one optional note.** Show every resolvable PR with its intent title,
-   then ask **"Approve these N intents and record the decisions on their PRs?"** (yes / no) and, in
+   then ask **"Approve these N intents and record the decisions on their PRs?"** (yes / no). Before
+   asking, run `forge.sh self-approval <ref>` per PR (read-only) and mark each PR that exits 0 as
+   **"self-approved: you are the only reviewer, no forge review"** in the list; say when the check
+   could not be made (exit 3). Ask, and in
    the same turn, one optional note (empty is a complete answer — the Review section's Notes then
    read empty). The note is applied to every intent in the batch. **No file write, commit, push,
    forge approval or merge happens without that explicit yes in the current turn.**
 4. **Per PR, on yes:** set `status: approved`, append the `## Review` section (Decision
    `approved`, Reviewer = the forge's confirmed login when `forge.sh approve` returned one — mapped to the
    registry name with `team.sh resolve github <login>` when there is a registry, else the login
-   as the forge printed it — else the developer who ran the command (`team.sh whoami`), Date = today, Notes = the note or empty), commit **on the PR's
+   as the forge printed it — else the developer who ran the command (`team.sh whoami`), Date = today, Notes = the note or empty; for a
+   self-approvable PR Reviewer is the author's login (the same mapping) and Notes starts with `self-approved`,
+   followed by `; <note>` when there is a note), commit **on the PR's
    own branch** as `chore(intent): approve <intent title>`, and push that branch to the PR's
    remote. Never main, never a force-push, never a branch the PR did not name.
-5. **Submit a real approving review.** Per PR: `bash .agents/monorepo-agents-harness/core/scripts/forge.sh approve <ref> --yes [--body <note>]`.
+5. **Submit a real approving review** — except on a self-approvable PR, which is skipped here without an
+   error and reported as "self-approved, no forge review". Per other PR: `bash .agents/monorepo-agents-harness/core/scripts/forge.sh approve <ref> --yes [--body <note>]`.
    This is what makes the unchanged `merge-intent-pr` gate pass. A forge that cannot accept the
    approval (MCP/skill-only, no mechanism, or the forge refuses it) is reported and that PR is
    **excluded from the merge question** — the decision is still recorded and pushed, but nothing is
@@ -270,8 +286,10 @@ PR is merged only on a separate yes. The approval is never inferred from `status
 6. **One batch merge question:** **"Merge these N PRs now?"** (yes / no / later) — a separate
    consent. On yes, per successfully approved PR:
    `bash .agents/monorepo-agents-harness/core/scripts/task-state.sh merge-intent-pr <intent.md> --pr <ref> --yes`.
-   The merge gate is unchanged: it re-reads the PR's reviews and refuses a PR with no approving
-   review or one whose reviewer asked for changes afterwards. On no or later, leave every PR open
+   The merge gate re-reads the PR's reviews and refuses a PR with no approving review or one whose
+   reviewer asked for changes afterwards. The one other way through is the self-approval path: the same
+   gate asks `forge.sh self-approval` again, and also needs `status: approved`, the `Notes: self-approved`
+   line in the intent's `## Review` section, and no reviewer asking for changes. On no or later, leave every PR open
    and name their URLs in the report.
 7. **Report per PR:** what was written, pushed, approved on the forge, merged, and every skip with
    its reason. A batch that approved two of three PRs reports two and one skip — a partial run
@@ -287,8 +305,8 @@ not claim an approval.
 **Hard never's for this workflow:** no write, commit, push, forge approval or merge without an
 explicit yes in the current turn; no second `## Review` section and no overwrite of the first; no
 delete of an intent file; no force-push; no push to main; no batch processing without showing every
-PR and its skip reason; no merge without a real approving review (the file's `status: approved`
-never substitutes for it); `--approve` and `--reject` together are refused before any write.
+PR and its skip reason; no merge without a real approving review or the self-approval path above (the file's `status: approved`
+never substitutes for either); never write `self_approval` into `.agents/tracker.md`; `--approve` and `--reject` together are refused before any write.
 
 
 
@@ -341,7 +359,11 @@ parent link are in ADR
      approved` and append the `## Review` section, taking **Reviewer** and **Date** from the script's
      output. Never invent either.
    - **Already `approved` in the file** → change nothing. The section is already there.
-   - **Self-approval check (registry only).** Resolve the approver's forge login with
+   - **Accepted as `self-approved by <login>`** → the project opted in, the PR author is the only
+     reviewer and the intent's `## Review` section already says `Notes: self-approved`. That is a
+     complete approval: do not stop on the missing forge review and do not ask for one. The file must
+     already carry it (written by `--approve`); if it does not, the script refuses and says why.
+   - **Self-approval check (registry only).** This is a different thing from the opt-in above: Resolve the approver's forge login with
      `team.sh resolve github <login>` and the intent's `author:` with `team.sh resolve name "<author>"`.
      When both resolve to the **same key**, say "self-approval" in the run report, naming the person.
      It is a fact to report, not a block — whether self-approval counts is the project's rule. If
@@ -518,6 +540,8 @@ parent link are in ADR
      the report so it is not forgotten.
    - The script re-checks the approval itself and will not be talked out of it: a PR with no
      approving review — or one whose reviewer asked for changes *after* approving — is never merged.
+     The only exception is a self-approved PR (opt-in, author is the only reviewer, `Notes:
+     self-approved` on the intent), which the script names as such.
      It merges with a merge commit and nothing else: **no `--admin`** (bypassing branch protection is
      the developer's decision, not the harness's), **no `--delete-branch`** (never asked for), no
      squash, rebase or auto. A repository that forbids merge commits makes it exit 1 with the PR
