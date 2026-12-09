@@ -40,7 +40,8 @@ Release procedure (harness maintainers):
 ### Upgrade Notes
 
 - Nothing is required. A project where the author is the only reviewer can add `self_approval: true` to
-  `.agents/tracker.md` (no script writes that field). A project with other reviewers should not.
+  `.agents/tracker.md` (no script writes that field). A project with other reviewers should not. The
+  follow-up is in `changelogs/version-0.4.0-rc.65.md`.
 
 ## [0.4.0-rc.64] - 2026-12-08
 
