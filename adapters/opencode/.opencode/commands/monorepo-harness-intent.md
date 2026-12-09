@@ -25,9 +25,9 @@ Follow the shared instructions in
    record `status: approved` plus a `## Review` section on each PR's own branch, commit and push
    it, submit an approving review via
    `bash .agents/monorepo-agents-harness/core/scripts/forge.sh approve <ref> --yes` (and never
-   through the intent file), then ask a separate merge question and merge via
-   `task-state.sh merge-intent-pr <intent.md> --pr <ref> --yes` only when the PR carries a real
-   approving review. Never merge without that review.
+   through the intent file; skip it on a PR that `forge.sh self-approval <ref>` clears), then ask a
+   separate merge question and merge via `task-state.sh merge-intent-pr <intent.md> --pr <ref> --yes`
+   only when the PR carries a real approving review or the skill's self-approval path.
 5. If the user passes `--reject <PR-url> [<PR-url> ...]`: follow the skill's "Workflow — Reject" —
    record `status: rejected` plus a `## Review` section on each PR's own branch and merge via
    `task-state.sh merge-intent-pr <intent.md> --pr <ref> --reject --yes` (the merge is a separate
