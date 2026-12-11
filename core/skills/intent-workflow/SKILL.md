@@ -47,14 +47,17 @@ which flag to drop.
 1. **Always ask which workspace the intent should be filed under.** Present the workspace you would
    recommend as the prompt's own suggestion, then let the author confirm or override it. Resolve the
    recommendation the same way `agent-workflow` does (`apps/<name>` or `packages/<name>`) from the
-   description; an intent author may not know the codebase, so phrase it as a suggestion, e.g.
-   "File this intent under `apps/api`? (my recommendation)". Do **not** write the intent file (or any
+   description; an intent author may not know the codebase, so phrase it as a suggestion. **Ask it as a
+   choice list** (`core/governance/rules/ask-as-choice.md`): the recommended workspace first, marked
+   "(Recommended)", then up to three other workspaces the repo really has (`apps/*`, `packages/*`; the
+   ones closest to the description first). The author types a workspace only through "Other", for one
+   that is not listed. A name that is not a workspace the repo has is not an answer: ask again. Do **not** write the intent file (or any
    part of it, including the `slug`/frontmatter) until the author gives an explicit workspace in the
    current turn — a wrong workspace misroutes both the review inbox and the later plan-mode task.
 2. Then decide a `slug` (`snake_case`, 3-5 words) and today's date.
-3. **Ask whether to create a dedicated branch for the intent, with a name you propose.** Offer
-   `intent/<slug>` (the slug from step 2), e.g. "Create an `intent/add_login_form` branch for this
-   intent? (my recommendation)", and let the author confirm or decline. If they confirm, create it
+3. **Ask whether to create a dedicated branch for the intent, with a name you propose.** Ask it as a
+   choice list: "Create an `intent/<slug>` branch (Recommended)" (the slug from step 2) or "Stay on the
+   current branch", e.g. `intent/add_login_form`. If they choose the branch, create it
    **with git** (`git switch -c intent/<slug>` or `git checkout -b intent/<slug>`) *before* writing
    the file, so the intent lives in isolation; if they decline, stay on the current branch and write
    the file there — never create a branch without the explicit in-turn answer, and never leave the
@@ -71,7 +74,8 @@ which flag to drop.
    run `git fetch origin <default>`, and `git switch -c intent/<slug> origin/<default>`. If the fetch
    fails, or git refuses because local changes would be overwritten, stop and report that; do not stash.
 4. **Ask separately whether to commit the intent file to that branch.** Only when step 3 created a
-   branch, ask e.g. "Commit `intent_add_login_form.md` to `intent/add_login_form` now?" — a distinct
+   branch, ask it as a choice list, e.g. "Commit `intent_add_login_form.md` to `intent/add_login_form`
+   now?" with "Commit (Recommended)" and "Leave it uncommitted" — a distinct
    consent, not bundled with the branch question. On an explicit yes, commit the `status: pending`
    intent file to the branch; on no or when no branch was created, leave the file in the working tree
    uncommitted. Do not commit an intent unless the author answers this in the current turn — the

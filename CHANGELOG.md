@@ -17,6 +17,36 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.67] - 2026-12-11
+
+### Added
+
+- **A rule: ask the developer as a choice first, free text last** (issue #137). Several flows asked
+  open questions whose answer was one of a few known options, such as the workspace of an intent or a
+  yes/no. `core/governance/rules/ask-as-choice.md` now says: a known finite set is a selectable question
+  (2–4 options, the recommended one first and marked "(Recommended)"); an open value (a slug, a
+  description, a ticket key) is free text; an answer that does not change the outcome is not asked, and
+  the default is named in the final report. A larger set shows the top candidates and keeps "Other".
+  Claude Code uses `AskUserQuestion`; an agent with no such tool prints a numbered list.
+
+### Changed
+
+- **`core/root-AGENTS.md`** has a new Critical Gotcha 10 and a Reference Map row for the rule, and
+  Gotcha 9 asks its two worktree questions as a choice list.
+- **`intent-workflow`** capture steps 1, 3 and 4 (workspace, branch, commit) ask as a choice list. The
+  workspace list holds the recommended workspace and up to three that the repo really has. The skill still
+  writes nothing before an in-turn answer, and `--pr` still skips the branch and commit questions.
+- **`agent-workflow`** asks the worktree questions and the plan-mode question (`"Enable plan mode?"`
+  keeps its text) as a choice list.
+- Hard-to-reverse or outward-facing actions (push, PR, merge, delete) keep an explicit yes/no
+  confirmation. No other skill is rewritten; they follow the rule through Gotcha 10.
+
+### Upgrade Notes
+
+- `core/root-AGENTS.md` changed, so the update's root `AGENTS.md` merge (step 9) offers Gotcha 10 and
+  the Reference Map row. A project that edited those parts keeps its own text until it accepts the merge.
+  The follow-up is in `changelogs/version-0.4.0-rc.67.md`.
+
 ## [0.4.0-rc.66] - 2026-12-11
 
 ### Fixed

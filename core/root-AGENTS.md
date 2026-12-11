@@ -94,15 +94,15 @@ A {{MONOREPO_FRAMEWORK}}-managed monorepo with multiple workspaces under `apps/`
    `--need <file>` for each input file of the stage (an intent, spec or plan) and `--check`, which
    creates nothing. It compares them with the ref the worktree starts from: the branch when it exists,
    else `--base`, else the default branch. Go on only on exit 0:
-   - **Exit 5, the branch is checked out in the main checkout:** do not ask for a worktree. Ask once:
-     continue this stage in the main checkout? After a yes, work there on that branch and do not run
+   - **Exit 5, the branch is checked out in the main checkout:** do not ask for a worktree. Ask once,
+     as a choice list (gotcha 10): continue this stage in the main checkout? After a yes, work there on that branch and do not run
      `sync-default-branch.sh`. The yes covers that one stage. After a no, write nothing. A session
      elsewhere shows the developer the path and the move command first. Unattended, stop.
    - **Any other exit:** create nothing, and report the reason and the files it names.
 
    The work goes in the path `create` prints, but your session does not follow it:
-   - **Claude Code may move itself.** First ask one question: create the worktree, move this session
-     into it and continue the current stage? After a yes, run `create`, call `EnterWorktree` with
+   - **Claude Code may move itself.** First ask one question, as a choice list (gotcha 10): create the
+     worktree, move this session into it and continue the current stage? After a yes, run `create`, call `EnterWorktree` with
      `path` set to the printed path (never `name`), then start the stage again from its first step.
      The yes covers that one stage. After a no, create nothing and write nothing, and ask how to go
      on. When the branch already existed, or `create` says agent files differ, or that it did not or
@@ -120,6 +120,14 @@ A {{MONOREPO_FRAMEWORK}}-managed monorepo with multiple workspaces under `apps/`
    yourself, never use an agent tool's own worktree option to make one, and never put a worktree
    inside the repository or in a temp directory. When the developer asks for a specific tool or
    path, that is their call. Details: `.agents/monorepo-agents-harness/docs/worktrees.md`.
+
+10. **Ask as a choice first; free text is the last resort.** When you ask the developer for input and the
+    answer is one of a few known options (a workspace that exists, a yes or no), ask a selectable
+    question: 2–4 options, the recommended one first and marked "(Recommended)". Ask in writing only
+    for an open value (a new slug, a description, a ticket key). When the answer does not change the
+    outcome, do not ask: use the conventional default and say so in the final report. An action that is
+    hard to reverse or outward-facing keeps its explicit yes/no confirmation. Follow
+    `.agents/monorepo-agents-harness/core/governance/rules/ask-as-choice.md`.
 
 ## Before You Start — Mandatory Checklist
 
@@ -223,6 +231,7 @@ skill that does not exist.
 | AGENTS.md upkeep in workspace directories | `.agents/rules/local-agents-md.md` |
 | Write everything in simple English | `.agents/monorepo-agents-harness/core/governance/rules/simple-english.md` |
 | Be objective; never flatter the developer | `.agents/monorepo-agents-harness/core/governance/rules/objectivity.md` |
+| Ask as a choice first; free text only for open values | `.agents/monorepo-agents-harness/core/governance/rules/ask-as-choice.md` |
 | Team registry (`.agents/team.yml`: people, IDs, roles, assignee routing) | `.agents/monorepo-agents-harness/core/team/AGENTS.md` |
 | Knowledge base (Karpathy-style compiled wiki) | `.agents/monorepo-agents-harness/core/skills/knowledge-base/SKILL.md` |
 | Self-improvement workflow | `.agents/monorepo-agents-harness/core/skills/self-improvement-workflow/SKILL.md` |
