@@ -17,6 +17,22 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.66] - 2026-12-11
+
+### Fixed
+
+- **The memory-gate's cross-checkout scan no longer starts a process per old task dir** (issue #138).
+  `other_checkout_warnings` ran `task-state.sh stage` (a new bash process, about 16 ms) for every task
+  dir of every other worktree that lacked `3_memory.md` or `4_verify.md`. With many old task dirs that
+  made the Stop hook take about 25 s. A built-in prefilter, `plan_may_be_build`, now skips a dir whose
+  plan frontmatter has no `build_started:` line, with no process. `stage` still decides for every dir
+  that passes, so the warnings are the same. On a scratch repo with 800 such dirs the gate went from
+  7.6 s to 0.45 s.
+
+### Upgrade Notes
+
+- Nothing is required. `core/scripts/memory-gate.sh` changes and reaches the project in the normal sync.
+
 ## [0.4.0-rc.65] - 2026-12-09
 
 ### Added

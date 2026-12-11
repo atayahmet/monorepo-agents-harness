@@ -205,7 +205,32 @@ stop_hook_active() {
 # This runs at every stop and commit, over every task dir of every other checkout, so keep the cost per
 # dir low: finished history stops at the file tests, a spec is read only for a build-stage task, and the
 # dirs are not sorted (harness_sort_task_dirs starts several processes per dir, and the order of
-# warning lines does not matter; the scan already lists each dir once).
+# warning lines does not matter; the scan already lists each dir once), and a dir whose plan cannot be
+# in the build stage never starts a stage reader (issue #138: a process per dir cost ~25 s a stop).
+
+# plan_may_be_build <dir> — a process-free prefilter, never a second stage reader. `task-state.sh stage`
+# answers `build` only for a plan (2_plan.md, else legacy 1_plan.md) whose frontmatter carries a
+# `build_started` key, so a dir without such a line cannot be one. This only skips: anything it passes
+# still goes to `stage`, which stays the one place that decides. It follows frontmatter_field's reading
+# (line 1 is `---`, key at line start after optional blanks, stop at the closing `---`), so it can never
+# skip what `stage` would call a build. Built-ins only: `read` and `[[ ]]` start no process.
+plan_may_be_build() {
+  local plan="$1/2_plan.md" line n=0
+  [ -f "$plan" ] || plan="$1/1_plan.md"
+  [ -f "$plan" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    if [ "$n" -eq 1 ]; then
+      [[ "$line" =~ ^---[[:space:]]*$ ]] || return 1
+    elif [[ "$line" =~ ^---[[:space:]]*$ ]]; then
+      return 1
+    elif [[ "$line" =~ ^[[:space:]]*build_started[[:space:]]*: ]]; then
+      return 0
+    fi
+  done < "$plan"
+  return 1
+}
+
 other_checkout_warnings() {
   declare -F harness_worktree_roots >/dev/null 2>&1 || return 0
   declare -F harness_scan_task_dirs >/dev/null 2>&1 || return 0
@@ -216,6 +241,7 @@ other_checkout_warnings() {
     while IFS= read -r dir; do
       [ -n "$dir" ] || continue
       if [ -f "$dir/3_memory.md" ] && [ -f "$dir/4_verify.md" ]; then continue; fi
+      plan_may_be_build "$dir" || continue
       rel="${dir#"$wt"/}"
       [ ! -f "$ROOT/$rel/3_memory.md" ] || continue
       [ "$(bash "$TASK_STATE" stage "$dir" 2>/dev/null || true)" = "build" ] || continue
