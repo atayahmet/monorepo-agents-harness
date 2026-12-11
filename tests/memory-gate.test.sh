@@ -499,6 +499,50 @@ is "#91 AC6 and does not fail the gate" "$(gate_code </dev/null)" "0"
 new_worktree_fixture; d="$(wt_task_dir retry)"; building "$d"
 silent "#91 AC6 a stop retry is silent" "$(printf '{"stop_hook_active":true}' | gate --json)"
 
+# --- issue #138: a dir that cannot be in the build stage never starts a stage reader -------------------------
+# The scan runs at every stop and commit. A counting TASK_STATE wrapper (the gate honours the override)
+# logs each call, so the cost is asserted by what ran, not by a clock.
+CNT="$(mktemp -d "${TMPDIR:-/tmp}/harness-mg-cnt.XXXXXX")"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/calls"\nexec bash "%s/core/scripts/task-state.sh" "$@"\n' "$CNT" "$REPO" > "$CNT/ts"
+stage_calls_in() { grep -c -- " $1" "$CNT/calls" 2>/dev/null || true; }   # calls naming a path under $1
+plan_with() { mkdir -p "$1"; write_spec "$1"; printf -- "$2" > "$1/${3:-2_plan.md}"; }
+M138='build_started: 2026-12-01T10:00:00+0000'
+
+new_worktree_fixture; : > "$CNT/calls"
+for n in 1 2 3 4 5; do planned "$(wt_task_dir "idle$n")"; done
+silent "#138 plan-stage dirs in another checkout give no warning" "$(TASK_STATE="$CNT/ts" gate </dev/null)"
+is "#138 and start no stage reader" "$(stage_calls_in "$WT")" "0"
+
+new_worktree_fixture; : > "$CNT/calls"; d="$(wt_task_dir early)"; write_spec "$d"
+silent "#138 a dir with a spec and no plan is silent" "$(TASK_STATE="$CNT/ts" gate </dev/null)"
+is "#138 and starts no stage reader" "$(stage_calls_in "$WT")" "0"
+
+new_worktree_fixture; : > "$CNT/calls"; d="$(wt_task_dir marked)"; building "$d"; planned "$(wt_task_dir idle)"
+out="$(TASK_STATE="$CNT/ts" gate </dev/null)"
+says "#138 a build-stage dir still warns" "$out" "task_${TODAY}_marked"
+lacks "#138 and only that one" "$out" "task_${TODAY}_idle"
+is "#138 the stage reader runs for it alone" "$(stage_calls_in "$WT")" "1"
+j="$(TASK_STATE="$CNT/ts" gate --json </dev/null)"
+says "#138 --json carries the same warning" "$(printf '%s' "$j" | jq -r '.systemMessage // empty' 2>/dev/null)" "task_${TODAY}_marked"
+
+# What `stage` counts as a build, the prefilter must pass: legacy plan name, indented key.
+new_worktree_fixture; plan_with "$(wt_task_dir legacy)" "---\nphase: plan\n$M138\n---\n" 1_plan.md
+says "#138 a legacy 1_plan.md with build_started warns" "$(gate </dev/null)" "task_${TODAY}_legacy"
+new_worktree_fixture; plan_with "$(wt_task_dir indented)" "---\nphase: plan\n  $M138\n---\n"
+says "#138 an indented build_started warns" "$(gate </dev/null)" "task_${TODAY}_indented"
+new_worktree_fixture; plan_with "$(wt_task_dir spaced)" "---\nphase: plan\nbuild_started : 2026-12-01\n---\n"
+says "#138 a space before the colon warns" "$(gate </dev/null)" "task_${TODAY}_spaced"
+
+# ...and what it does not: 2_plan.md hides 1_plan.md, a body line is not frontmatter.
+new_worktree_fixture; d="$(wt_task_dir hidden)"; plan_with "$d" "---\nphase: plan\n---\n"
+printf -- "---\nphase: plan\n$M138\n---\n" > "$d/1_plan.md"
+silent "#138 2_plan.md without the marker hides a legacy 1_plan.md" "$(gate </dev/null)"
+new_worktree_fixture; plan_with "$(wt_task_dir body)" "---\nphase: plan\n---\n\n# Plan\n$M138\n"
+silent "#138 build_started in the body is not a build" "$(gate </dev/null)"
+new_worktree_fixture; plan_with "$(wt_task_dir empty)" "---\nphase: plan\nbuild_started:\n---\n"
+silent "#138 an empty build_started is not a build" "$(gate </dev/null)"
+rm -rf "$CNT"
+
 # AC7 — a real commit in a linked worktree: git sets GIT_DIR and GIT_INDEX_FILE for the hook.
 new_worktree_fixture
 ln -s ../../.agents/monorepo-agents-harness/core/scripts/memory-gate.sh "$FIXTURE/.git/hooks/pre-commit"
