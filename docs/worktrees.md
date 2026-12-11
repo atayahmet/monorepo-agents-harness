@@ -227,7 +227,7 @@ command and never runs it. Claude Code [may move itself](#one-yes-on-claude-code
 
 When a stage command needs a worktree, the agent first runs `create ... --check` with a `--need` for
 each of the stage's input files (below). Then it
-asks one question before the stage writes anything: create the worktree, move this session into it and
+asks one question, as a choice list, before the stage writes anything: create the worktree, move this session into it and
 continue the stage? After a yes it runs `create`,
 calls `EnterWorktree` with the printed path, and starts the stage again from its first step. Nothing is
 written in the main checkout, and you do not run the command a second time. The yes covers that one
@@ -239,7 +239,7 @@ stage; each stage still stops where it did.
   `create` exits 1, creates nothing and names the files: the ones not committed apart from the
   committed ones. Commit them on that ref, or name a ref that has them.
 - **The task branch is in the main checkout.** Git cannot give it a second checkout, so `--check` exits 5
-  and the agent does not offer a worktree. It asks once whether to continue the stage in the main
+  and the agent does not offer a worktree. It asks once, as a choice list, whether to continue the stage in the main
   checkout. After a yes it stays on that branch and does not switch to the default branch.
 - After a no, the agent creates and writes nothing, and asks how you want to go on.
 - Claude Code shows its own permission prompt for this move, because the path is outside

@@ -9,12 +9,12 @@ Follow the shared instructions in
 1. When capturing: first, before anything is written, and only without `--pr`, run
    `bash .agents/monorepo-agents-harness/core/scripts/sync-default-branch.sh` and act on its exit code as
    "Start from the default branch" in `core/skills/agent-workflow/SKILL.md` says.
-   Then ask the author to confirm the target workspace (present your recommendation)
+   Then ask the author, as a choice list, to confirm the target workspace (recommendation first)
    and agree a `slug`. Then query the knowledge base — run
    `bash .agents/monorepo-agents-harness/core/scripts/kb-index.sh query "<1-3 keywords>"` over the
    repo-root `knowledge/` (BM25-ranked; grep fallback without `sqlite3`/FTS5) — and keep the top pages
    for the intent's `## Prior art` section (`- KB: [[<page>]] (knowledge/…)`, or
-   `- KB: no relevant pages` when there are none). Then ask whether to create an `intent/<slug>`
+   `- KB: no relevant pages` when there are none). Then ask, as a choice list, whether to create an `intent/<slug>`
    branch (offer the name) and — if a branch is created — ask separately whether to commit the
    `status: pending` intent file to it. Only then write
    `<workspace>/.agents/intents/intent_<YYYY_MM_DD>_<slug>.md` including that `## Prior art` section.

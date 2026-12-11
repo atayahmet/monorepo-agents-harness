@@ -32,6 +32,10 @@ core/governance/rules/simple-english.md
 # artifact — referenced from a root-AGENTS.md Critical Gotcha and the Reference Map. Shipped via the
 # `core` row above; listed explicitly so it is a first-class, audited install row.
 core/governance/rules/objectivity.md
+# Shared "ask as a choice first" standard for every question the harness asks the developer —
+# referenced from a root-AGENTS.md Critical Gotcha and the Reference Map. Shipped via the `core` row
+# above; listed explicitly so it is a first-class, audited install row.
+core/governance/rules/ask-as-choice.md
 # Repo-root knowledge base seed (Karpathy "LLM Wiki": compiled layer agents query first) — copied
 # into the bundle here, then seeded into <repo-root>/knowledge/ by core/scripts/scaffold-knowledge.sh
 # (never overwrites consumer content). Listed explicitly so the seed is a first-class audited row.

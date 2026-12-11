@@ -249,8 +249,8 @@ executes against, and it must be user-approved first.
 ## Phase 2 — `2_plan.md` (via `/monorepo-harness-plan`, before implementation)
 
 `/monorepo-harness-plan <spec.md>` first runs `task-state.sh check-spec` (refusing to write if the
-spec is missing/invalid) and checks plan mode: if the agent is not in plan mode it asks "Enable plan
-mode?" — on **yes** it enters plan mode, on **no** it proceeds without. The opt-out flag
+spec is missing/invalid) and checks plan mode: if the agent is not in plan mode it asks, as a choice
+list, "Enable plan mode?" — on **yes** it enters plan mode, on **no** it proceeds without. The opt-out flag
 `--no-plan-mode` (accepted in any position after the command name) skips that question and never
 enters plan mode; when the agent is already in plan mode the flag is a no-op (one short note, then
 continue). The flag only skips the plan-mode question — it never skips the plan approval gate: the
@@ -465,8 +465,8 @@ shared `core/skills/pr-review/review-fix-loop.md`.
     branch, else `origin/`). For a worktree that already exists, the files in it count.
     - **Exit 0:** go on.
     - **Exit 5, the branch is checked out in the main checkout:** git cannot give it a worktree, so do
-      not ask for one. Ask once: continue this stage command in the main checkout? Name the files the
-      script lists as not committed. After a yes, work there on that branch, and do not run
+      not ask for one. Ask once, as a choice list ("Continue in the main checkout (Recommended)" or "Stop"): continue this stage
+      command in the main checkout? Name the files the script lists as not committed. After a yes, work there on that branch, and do not run
       `sync-default-branch.sh`, which would switch away from it. The yes covers that one stage. After
       a no, write nothing. A session that is not in the main checkout shows the developer its path and
       the move command, and runs no stage until it is there. In an unattended run, stop.
@@ -474,12 +474,15 @@ shared `core/skills/pr-review/review-fix-loop.md`.
       committed apart from the ones that differ, and the ref. Go on when the developer has committed
       them there, names a ref that has them, or says the copy at the ref is the one to use (then drop
       that `--need`).
-  - **Claude Code may move itself.** First ask one question: create `<slug>` (branch `<name>`), move
-    this session into it and continue this stage command? After a yes, run `create`, call
-    `EnterWorktree` with `path` set to the printed path (never `name`), then start the stage again
+  - **Claude Code may move itself.** First ask one question, as a choice list
+    (see `core/governance/rules/ask-as-choice.md`): create `<slug>` (branch `<name>`), move
+    this session into it and continue this stage command? Options: "Create and move (Recommended)" or
+    "Do not move". When the branch already existed, or `create` says agent files differ or that it did not
+    or could not compare them, mark no option "(Recommended)": the developer reviews the branch first.
+    After a yes, run `create`, call `EnterWorktree` with `path` set to the printed path (never `name`), then start the stage again
     from its first step. The yes covers that one stage: every stage stop stays.
-  - **After a no, create nothing and write nothing.** Ask how to go on: you create the worktree and
-    the developer moves the session, or they choose to work without one.
+  - **After a no, create nothing and write nothing.** Ask how to go on, as a choice list with two
+    options: "You create it, I move the session (Recommended)" or "Work without a worktree".
   - **Ask again before the move** when the branch already existed before this `create`, or `create`
     says agent files differ, or that it did not or could not compare them. Show those lines, ask
     again after the developer reviews the branch, and move only on a new yes.
