@@ -32,6 +32,7 @@ Release procedure (harness maintainers):
 ### Upgrade Notes
 
 - Nothing is required. `core/scripts/memory-gate.sh` changes and reaches the project in the normal sync.
+  The follow-up is in `changelogs/version-0.4.0-rc.66.md`.
 
 ## [0.4.0-rc.65] - 2026-12-09
 
