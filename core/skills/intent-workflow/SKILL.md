@@ -50,8 +50,12 @@ which flag to drop.
    description; an intent author may not know the codebase, so phrase it as a suggestion. **Ask it as a
    choice list** (`core/governance/rules/ask-as-choice.md`): the recommended workspace first, marked
    "(Recommended)", then up to three other workspaces the repo really has (`apps/*`, `packages/*`; the
-   ones closest to the description first). The author types a workspace only through "Other", for one
-   that is not listed. A name that is not a workspace the repo has is not an answer: ask again. Do **not** write the intent file (or any
+   ones closest to the description first). The repo root counts as a workspace when the repo has no
+   `apps/` or `packages/` workspace (the same routing `agent-workflow` uses). With fewer than two
+   workspaces the list has one option, and a choice list needs two: then ask it as a yes/no instead,
+   "File this intent under `<workspace>`?", with "Yes (Recommended)" and "No, a different workspace".
+   The author types a workspace only through "Other" (or the "No" answer), for one that is not listed. A
+   name that is neither a workspace the repo has nor the repo root is not an answer: ask again. Do **not** write the intent file (or any
    part of it, including the `slug`/frontmatter) until the author gives an explicit workspace in the
    current turn — a wrong workspace misroutes both the review inbox and the later plan-mode task.
 2. Then decide a `slug` (`snake_case`, 3-5 words) and today's date.

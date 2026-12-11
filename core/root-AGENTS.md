@@ -125,8 +125,9 @@ A {{MONOREPO_FRAMEWORK}}-managed monorepo with multiple workspaces under `apps/`
     answer is one of a few known options (a workspace that exists, a yes or no), ask a selectable
     question: 2–4 options, the recommended one first and marked "(Recommended)". Ask in writing only
     for an open value (a new slug, a description, a ticket key). When the answer does not change the
-    outcome, do not ask: use the conventional default and say so in the final report. An action that is
-    hard to reverse or outward-facing keeps its explicit yes/no confirmation. Follow
+    outcome, do not ask: use the conventional default and say so in the final report. A question a
+    skill or gate requires is still asked; this rule only changes how. An action that is hard to
+    reverse or outward-facing keeps its explicit yes/no confirmation. Follow
     `.agents/monorepo-agents-harness/core/governance/rules/ask-as-choice.md`.
 
 ## Before You Start — Mandatory Checklist

@@ -19,15 +19,23 @@ default.
 - Give 2–4 options.
 - Put the recommended option first. End its label with "(Recommended)".
 - Add one short line per option that says what happens if it is picked.
-- Keep a way to type another answer ("Other"). Do not add an "Other" option the tool already adds.
+- Keep a way to type another answer ("Other"), except on a confirmation list (see below). Do not add an
+  "Other" option the tool already adds.
+- A set of one option is not a list: ask it as a yes/no.
 - A set larger than 4: show the top candidates and leave the rest to "Other". Do not list everything.
 - Ask one thing per question. Do not bundle two consents into one list.
 
 ## What does not change
 
+- **A question a skill or gate requires is still asked.** Step 1 above ("ask no question") applies only
+  to details no skill requires. This rule changes how a required question is asked, never whether.
+  Examples: the intent workspace, branch and commit questions, "Enable plan mode?", the worktree
+  consent.
 - **Hard-to-reverse or outward-facing actions keep an explicit yes/no confirmation.** Examples: push,
   open a pull request, merge, delete, write a file the developer did not ask for. A choice list is a
-  fine way to ask it, but the answer must be given in the current turn.
+  fine way to ask it, but the answer must be given in the current turn. A confirmation list has Yes and
+  No only. An answer that is neither (for example free text typed under "Other") is not a yes: ask
+  again, or treat it as a no.
 - **A skill's own "no write before an in-turn answer" rule stays.** A choice list does not replace it.
 - **Do not ask about small details.** Only ask when the answer changes the result.
 - **Unattended runs.** When no developer can answer, behave as the skill says today: use a default only

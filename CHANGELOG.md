@@ -39,7 +39,12 @@ Release procedure (harness maintainers):
 - **`agent-workflow`** asks the worktree questions and the plan-mode question (`"Enable plan mode?"`
   keeps its text) as a choice list.
 - Hard-to-reverse or outward-facing actions (push, PR, merge, delete) keep an explicit yes/no
-  confirmation. No other skill is rewritten; they follow the rule through Gotcha 10.
+  confirmation, with Yes and No only: an answer that is neither is not a yes. A question a skill or gate
+  requires is still asked; the rule only changes how. No other skill is rewritten; they follow the rule
+  through Gotcha 10.
+- The workspace question handles a repo with fewer than two workspaces (a yes/no, and the repo root counts
+  as a workspace). The plan-mode and intent entry points of the three adapters, and `docs/worktrees.md`,
+  say "as a choice list".
 
 ### Upgrade Notes
 

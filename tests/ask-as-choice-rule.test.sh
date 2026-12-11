@@ -65,5 +65,24 @@ echo "worktree"
 says  "root gotcha 9 names the choice list"  "$(sed -n '/^9\. \*\*Worktrees go/,/^## Before You Start/p' "$ROOT")" "choice list"
 says  "agent-workflow worktree uses the choice list" "$(grep -n 'Claude Code may move itself' -A3 "$AGENTW")" "choice list"
 
+echo "review fixes (PR #140)"
+says  "required questions are still asked"        "$(cat "$RULE")" "A question a skill or gate requires is still asked"
+says  "root gotcha keeps required questions"      "$(cat "$ROOT")" "A question a"
+says  "confirmation list is Yes and No only"      "$(cat "$RULE")" "Yes and"
+says  "one option is a yes/no, not a list"        "$(cat "$RULE")" "A set of one option is not a list"
+says  "intent step 1: fewer than two workspaces"  "$s1" "fewer than two"
+says  "intent step 1: repo root counts"           "$s1" "repo root"
+for f in adapters/claude-code/.claude/commands/monorepo-harness-plan.md \
+         adapters/opencode/.opencode/commands/monorepo-harness-plan.md \
+         adapters/codex/.agents/skills/monorepo-harness-plan/SKILL.md; do
+  says "$f asks plan mode as a choice list" "$(cat "$REPO/$f")" 'as a choice list: "Enable plan mode?"'
+done
+for f in adapters/claude-code/.claude/commands/monorepo-harness-intent.md \
+         adapters/opencode/.opencode/commands/monorepo-harness-intent.md \
+         adapters/codex/.agents/skills/monorepo-harness-intent/SKILL.md; do
+  says "$f workspace as a choice list" "$(cat "$REPO/$f")" "as a choice list, to confirm the target workspace"
+done
+says  "worktree doc says choice list"             "$(cat "$REPO/docs/worktrees.md")" "as a choice list, before the stage writes anything"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

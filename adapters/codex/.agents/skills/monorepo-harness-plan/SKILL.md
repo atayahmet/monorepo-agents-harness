@@ -20,7 +20,7 @@ with `core/scripts/task-state.sh`:
      print one short note ("already in plan mode; `--no-plan-mode` ignored") and continue.
    - If not and `--no-plan-mode` was passed, do **not** ask and do **not** enter plan mode; go to
      step 4.
-   - If not and the flag is absent, ask the user: "Enable plan mode?" — on **yes** enter plan mode;
+   - If not and the flag is absent, ask the user as a choice list: "Enable plan mode?" — on **yes** enter plan mode;
      on **no** proceed without it.
 4. Query the knowledge base first (Phase 1 check 1) — or reuse the hits kept when `1_spec.md` was
    written: run
