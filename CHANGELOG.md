@@ -17,6 +17,38 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.68] - 2026-12-14
+
+### Added
+
+- **`/monorepo-harness-intent --self-approval`** (issue #141). The flag writes `self_approval: true` on
+  one intent, with or without `--pr`. Its author may then approve it with no review from another person.
+  Only this flag writes the field. With `--approve`, `--reject` or `review` it is a usage error.
+- **`task-state.sh check-intent-self-approvable`**: a read-only check for a marked intent. It runs before
+  anything is written and checks the intent, the opt-in, the PR state, the review board and the author.
+  Exit 0 allowed, 1 refused, 3 cannot tell.
+- **`forge.sh self-approval`** takes `--intent <file>`, and `--opt-in-only` for an intent with no PR.
+
+### Changed
+
+- **Dispatch** can record the approval of a marked intent itself, after one yes. No `--approve` run is
+  needed. An intent with no `pr:` field has no author to check.
+- **`merge-intent-pr`** and **`check-intent-approved`** pass the intent to `forge.sh`, so they accept a
+  marked intent. The other locks stay: the PR author is the logged-in user, the board is readable and
+  nobody asked for changes.
+- **A self-approved PR must change intent files only**, the intent itself included. This also applies to
+  the project-wide setting from #135. `forge.sh self-approval <ref>` now needs `--intent <file>`.
+- **A `self_approval` value other than `true` forbids self-approval wherever it is written**: this
+  checkout, the main checkout or the default branch, also without the `---` lines.
+
+### Upgrade Notes
+
+- **The flag works in every project by default.** A project where authors must not approve their own
+  intents sets `self_approval: false` in `.agents/tracker.md`. Any value but `true` forbids the flag.
+- A project with `self_approval: true` that self-approved a PR with other files in it now needs a real
+  review for that PR.
+- The follow-ups are in `changelogs/version-0.4.0-rc.68.md`.
+
 ## [0.4.0-rc.67] - 2026-12-11
 
 ### Added
