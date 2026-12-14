@@ -161,5 +161,69 @@ out="$(run "$FIXTURE/bin" BITBUCKET_TOKEN=t)"; code=$?
 is "a forge the script cannot read exits 3" "$code" "3"
 says "it says the real review rule stays" "$out" "approving review"
 
+# --- per-intent opt-in (issue #141) -------------------------------------------------------------------
+# run_args [env=val...] -- <forge args...>
+run_args() {
+  local envs=()
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do envs+=("$1"); shift; done
+  shift
+  (
+    cd "$FIXTURE" || exit 99
+    env -u GITHUB_TOKEN -u GITLAB_TOKEN -u BITBUCKET_TOKEN -u GITEA_TOKEN -u HARNESS_FORGE ${envs[@]+"${envs[@]}"} \
+      PATH="$FIXTURE/bin:/usr/bin:/bin" CALL_LOG="$FIXTURE/calls.log" \
+      bash ./forge.sh "$@" 2>&1
+  )
+}
+# intent <frontmatter line> [<body line>]
+intent() { printf -- '---\nstatus: pending\n%s\n---\n\n# Intent\n%s\n' "$1" "${2:-}" > "$FIXTURE/intent.md"; }
+MARK='self_approval: true'
+SA=(-- self-approval 42 --intent intent.md)
+
+# table <label> <tracker body> <intent line> <expected exit>
+table() {
+  new_fixture "$GH" "$2"; intent "$3"
+  run_args "${SA[@]}" >/dev/null; is "$1" "$?" "$4"
+}
+table "key absent, intent marked: allowed"            ""                                  "$MARK"                        0
+table "tracker.md without the key, intent marked"     $'---\nforge: github\n---'          "$MARK"                        0
+table "key absent, intent not marked: refused"        ""                                  "author: a"                    1
+table "key absent, intent says yes: refused"          ""                                  "self_approval: yes"           1
+table "key absent, intent says false: refused"        ""                                  "self_approval: false"         1
+table "key absent, quoted and commented mark"         ""                                  'self_approval: "true"  # ok'  0
+table "project true, intent not marked: allowed"      "$OPT_IN"                           "author: a"                    0
+table "project false forbids a marked intent"         $'---\nself_approval: false\n---'   "$MARK"                        1
+table "project yes forbids a marked intent"           $'---\nself_approval: yes\n---'     "$MARK"                        1
+table "project empty value forbids a marked intent"   $'---\nself_approval:\n---'         "$MARK"                        1
+
+new_fixture "$GH" $'---\nself_approval: false\n---'; intent "$MARK"
+out="$(run_args "${SA[@]}")"
+says "the refusal says the project forbids it" "$out" "forbids"
+
+new_fixture "$GH"; intent "author: a" "$MARK"
+run_args "${SA[@]}" >/dev/null; is "a mark outside the frontmatter does not count" "$?" "1"
+
+new_fixture "$GH"; intent "$MARK"
+out="$(run_args AUTHOR=alice VIEWER=bob "${SA[@]}")"; code=$?
+is "marked intent, another author: refused" "$code" "1"
+says "it says the viewer is not the author (marked)" "$out" "not the author"
+new_fixture "$GH"; intent "$MARK"
+run_args AUTHOR_EXIT=1 "${SA[@]}" >/dev/null; is "marked intent, unreadable author exits 3" "$?" "3"
+
+new_fixture "$GH"
+run_args "${SA[@]}" >/dev/null; is "--intent with a missing file exits 2" "$?" "2"
+new_fixture "$GH"; intent "$MARK"
+run_args -- reviews 42 --intent intent.md >/dev/null; is "--intent on another subcommand exits 2" "$?" "2"
+
+# An intent with no PR: only the opt-in is asked.
+new_fixture "$GH"; intent "$MARK"
+out="$(run_args -- self-approval --opt-in-only --intent intent.md)"; code=$?
+is "--opt-in-only: marked intent exits 0" "$code" "0"
+says "--opt-in-only says so" "$out" "opt-in ok"
+is "--opt-in-only asks the forge nothing" "$(grep -c . "$FIXTURE/calls.log")" "0"
+new_fixture "$GH" $'---\nself_approval: false\n---'; intent "$MARK"
+run_args -- self-approval --opt-in-only --intent intent.md >/dev/null; is "--opt-in-only: project false exits 1" "$?" "1"
+new_fixture "$GH" "$OPT_IN"
+run_args -- self-approval --opt-in-only >/dev/null; is "--opt-in-only without --intent exits 2" "$?" "2"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

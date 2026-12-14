@@ -69,7 +69,7 @@ expected_hint() {
     monorepo-harness-plan)            printf '%s' '<1_spec.md> [--no-plan-mode]' ;;
     monorepo-harness-build)           printf '%s' '<2_plan.md>' ;;
     monorepo-harness-changeset)       printf '%s' '<2_plan.md>' ;;
-    monorepo-harness-intent)          printf '%s' '[--pr [--draft] <description> | review | --approve <PR-url> ... | --reject <PR-url> ...]' ;;
+    monorepo-harness-intent)          printf '%s' '[[--self-approval] [--pr [--draft]] <description> | review | --approve <PR-url> ... | --reject <PR-url> ...]' ;;
     monorepo-harness-intent-dispatch) printf '%s' '<intent.md>' ;;
     monorepo-harness-security-review) printf '%s' '[diff-range-or-branch] [--auto-fix] [--fix-nits] [--max-rounds <n>]' ;;
     monorepo-harness-review)          printf '%s' '[diff-range] [--auto-fix] [--fix-nits] [--max-rounds <n>]' ;;

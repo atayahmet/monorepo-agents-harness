@@ -22,6 +22,15 @@
 #                                          the source is named, with the reviewer and date from the
 #                                          PR review so the caller can record them without
 #                                          inventing them.
+#   check-intent-self-approvable <intent.md> [--pr <pr-ref>]
+#                                        — read-only, for an intent marked `self_approval: true`
+#                                          (issue #141). Run it BEFORE writing the approval, so a
+#                                          refused PR never leaves a file that says approved. It
+#                                          checks the intent (pending or approved, no other `## Review`),
+#                                          the opt-in, and on a PR: its state, the review board and the
+#                                          author, all through forge.sh. Without --pr it uses the
+#                                          intent's own `pr:`; an intent with no PR needs the opt-in
+#                                          only. Exit 0 = allowed, 1 = refused, 3 = cannot tell.
 #   check-spec <spec.md>               — file exists AND frontmatter has `phase: spec`.
 #   check-plan <plan.md>               — file exists AND frontmatter has `phase: plan`. Also prints an
 #                                        advisory (never a failure) when the plan's `## Related prior
@@ -133,7 +142,7 @@
 set -euo pipefail
 
 cmd="${1:-}"
-[ -n "$cmd" ] || { echo "usage: task-state.sh <check-intent-approved|check-spec|check-plan|check-chain|check-adr|check-red-evidence|check-kb|stage|mark-build|sync-commits|merge-intent-pr> <path> [--pr <pr-ref>] [--yes] [--reject] [--path <kb>] [--ref <branch>] [--write]" >&2; exit 2; }
+[ -n "$cmd" ] || { echo "usage: task-state.sh <check-intent-approved|check-intent-self-approvable|check-spec|check-plan|check-chain|check-adr|check-red-evidence|check-kb|stage|mark-build|sync-commits|merge-intent-pr> <path> [--pr <pr-ref>] [--yes] [--reject] [--path <kb>] [--ref <branch>] [--write]" >&2; exit 2; }
 path="${2:-}"
 [ -n "$path" ] || { echo "usage: task-state.sh $cmd <path>" >&2; exit 2; }
 shift 2 2>/dev/null || true
@@ -153,7 +162,7 @@ opt_err() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr)
-      case "$cmd" in check-intent-approved|merge-intent-pr) ;; *) opt_err "$1" ;; esac
+      case "$cmd" in check-intent-approved|check-intent-self-approvable|merge-intent-pr) ;; *) opt_err "$1" ;; esac
       [ -n "${2:-}" ] || { echo "usage: task-state.sh $cmd <path> --pr <pr-ref>" >&2; exit 2; }
       pr_ref="$2"; shift 2 ;;
     --yes)
@@ -383,8 +392,8 @@ review_self_approved() {
 # self_approval_from_pr <pr-ref> <intent.md> — 0 and prints the author's login when a PR with NO approving
 # review may stand on the developer's own decision (issue #135). Every lock must hold:
 #   - the board is readable and no reviewer's latest review requests changes,
-#   - forge.sh says the project opted in (`self_approval: true` in .agents/tracker.md, set by hand) and
-#     the PR author is the logged-in forge user, both read from the forge,
+#   - forge.sh says self-approval is allowed (the project opted in by hand, or this intent is marked and
+#     the project does not forbid it) and the PR author is the logged-in forge user,
 #   - the intent says `status: approved` and its `## Review` section says `Notes: self-approved`.
 # The file lines alone are never enough - they are written by the agent - so they only confirm what the
 # opt-in and the forge's identity already allow. Callers reach this only after approval_from_pr said 1.
@@ -396,7 +405,7 @@ self_approval_from_pr() {
   fi
   [ "$(frontmatter_field "$2" status || true)" = "approved" ] || return 1
   review_self_approved "$2" || return 1
-  out="$(bash "$FORGE" self-approval "$1" 2>/dev/null)" || return 1
+  out="$(bash "$FORGE" self-approval "$1" --intent "$2" 2>/dev/null)" || return 1
   login="$(printf '%s' "$out" | sed -n 's/.*author=\([^ ]*\) .*/\1/p')"
   [ -n "$login" ] || return 1
   printf '%s' "$login"
@@ -457,6 +466,62 @@ pr_ref_from_intent() {
 }
 
 case "$cmd" in
+  check-intent-self-approvable)
+    [ -f "$path" ] || fail "intent file '$path' missing"
+    value="$(frontmatter_field "$path" self_approval || true)"
+    value="$(printf '%s' "$value" | sed -e 's/[[:space:]]*#.*$//' -e 's/[[:space:]]*$//' -e "s/^[\"']//" -e "s/[\"']\$//" | tr '[:upper:]' '[:lower:]')"
+    [ "$value" = "true" ] || fail "'$path' is not marked 'self_approval: true' - approve its PR with /monorepo-harness-intent --approve instead"
+    value="$(frontmatter_field "$path" status || true)"
+    case "$value" in
+      pending|approved) ;;
+      *) fail "'$path' has status '${value:-<none>}' - only a pending or approved intent can be self-approved" ;;
+    esac
+    if section_present "$path" "Review" && ! review_self_approved "$path"; then
+      fail "'$path' already has a ## Review section without 'Notes: self-approved' - an intent has one Review section, ever"
+    fi
+    if [ -z "$pr_ref" ]; then
+      pr_status=0
+      pr_ref="$(pr_ref_from_intent "$path")" || pr_status=$?
+      [ "$pr_status" -ne 2 ] || fail "the intent's 'pr:' field is '$(frontmatter_field "$path" pr || true)', which names no PR this harness can read - fix it or pass --pr <pr-ref>"
+    fi
+    if [ -z "$pr_ref" ]; then
+      forge_out="$(bash "$FORGE" self-approval --opt-in-only --intent "$path" 2>&1)" || {
+        printf '%s\n' "$forge_out" >&2
+        fail "'$path' may not be self-approved"
+      }
+      echo "task-state: $cmd — allowed, no PR on the intent, so no author to check — $path"
+      exit 0
+    fi
+    forge_status=0
+    state_line="$(bash "$FORGE" state "$pr_ref" 2>&1)" || forge_status=$?
+    if [ "$forge_status" -ne 0 ]; then
+      printf '%s\n' "$state_line" >&2
+      echo "task-state: $cmd — PR '$pr_ref' could not be read, so this is UNKNOWN - a real approving review is still needed" >&2
+      exit 3
+    fi
+    case "$state_line" in
+      *state=MERGED*) pr_word="merged" ;;
+      *state=OPEN*) pr_word="open" ;;
+      *state=CLOSED*) fail "PR '$pr_ref' is closed without a merge - there is nothing to approve" ;;
+      *) echo "task-state: $cmd — PR '$pr_ref' has a state this harness does not know: $state_line" >&2; exit 3 ;;
+    esac
+    if ! rows="$(latest_reviews "$pr_ref")"; then
+      printf '%s\n' "$rows" >&2
+      echo "task-state: $cmd — the review board of PR '$pr_ref' could not be read, so this is UNKNOWN" >&2
+      exit 3
+    fi
+    blockers="$(printf '%s\n' "$rows" | awk -F'\t' '$2 == "CHANGES_REQUESTED" || $2 == "REQUEST_CHANGES" { print $1 }' | tr '\n' ',' | sed 's/,$//')"
+    [ -z "$blockers" ] || fail "PR '$pr_ref' cannot be self-approved - reviewer(s) ${blockers} requested changes"
+    forge_status=0
+    forge_out="$(bash "$FORGE" self-approval "$pr_ref" --intent "$path" 2>&1)" || forge_status=$?
+    if [ "$forge_status" -ne 0 ]; then
+      printf '%s\n' "$forge_out" >&2
+      [ "$forge_status" -eq 1 ] && exit 1
+      exit 3
+    fi
+    login="$(printf '%s' "$forge_out" | sed -n 's/.*author=\([^ ]*\) .*/\1/p')"
+    echo "task-state: $cmd — allowed (PR $pr_ref $pr_word, author ${login:-<unknown>}) — $path"
+    ;;
   check-intent-approved)
     [ -f "$path" ] || fail "intent file '$path' missing"
     # An approving review on the intent's PR *is* the human decision; the file is the record of it.
@@ -959,7 +1024,7 @@ case "$cmd" in
     ;;
   *)
     echo "task-state: unknown subcommand '$cmd'" >&2
-    echo "usage: task-state.sh <check-intent-approved|check-spec|check-plan|check-chain|check-adr|check-red-evidence|check-kb|stage|mark-build|sync-commits|merge-intent-pr> <path> [--pr <pr-ref>] [--yes] [--reject] [--path <kb>] [--ref <branch>] [--write]" >&2
+    echo "usage: task-state.sh <check-intent-approved|check-intent-self-approvable|check-spec|check-plan|check-chain|check-adr|check-red-evidence|check-kb|stage|mark-build|sync-commits|merge-intent-pr> <path> [--pr <pr-ref>] [--yes] [--reject] [--path <kb>] [--ref <branch>] [--write]" >&2
     exit 2
     ;;
 esac

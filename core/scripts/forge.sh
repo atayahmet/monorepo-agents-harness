@@ -18,8 +18,8 @@
 #   create  --head <b>   open a pull request for a pushed branch, or hand the plan back; --explain to see it
 #   default-branch       print the branch a PR targets when --base is absent (origin/HEAD, main, master)
 #   approve <ref>        submit one approving review on the PR, or refuse; --explain to see the plan
-#   self-approval <ref>  may this PR be self-approved? exit 0 only when the project opted in AND the PR
-#                        author is the logged-in user; read-only (exit 1 = no, 3 = cannot tell)
+#   self-approval <ref>  may this PR be self-approved? exit 0 only when the project or the intent opted
+#                        in AND the PR author is the logged-in user; read-only (1 = no, 3 = cannot tell)
 #   merge   <ref>        merge the PR with a merge commit, or refuse; --explain to see the plan only
 #   paste   <ref>        print the developer-facing manual steps for this forge
 #
@@ -31,7 +31,8 @@
 #   forge.sh create --head <branch> --title <text> (--body <text> | --body-file <file>) [--base <branch>]
 #                   [--draft] [--yes] [--open] [--copy] [--explain]
 #   forge.sh approve <ref> [--body <text>] [--yes] [--explain]
-#   forge.sh self-approval <ref>
+#   forge.sh self-approval <ref> [--intent <file>]
+#   forge.sh self-approval --opt-in-only --intent <file>
 #   forge.sh merge <ref> [--explain]
 #   forge.sh paste <ref>
 #
@@ -111,10 +112,14 @@
 #
 # Self-approval (issue #135): GitHub refuses a review on one's own PR, so a one-maintainer project can
 # never satisfy the approving-review gate. `self-approval` answers whether the gate may be swapped for
-# the developer's in-turn yes. Both locks must hold: `self_approval: true` in <repo-root>/.agents/tracker.md,
-# which the DEVELOPER sets by hand (no script writes it), and the PR author equal to the logged-in
-# forge user, both read from the forge. GitHub and GitLab only, over the cli or rest rung; any other
-# forge exits 3 and keeps the real-review rule. It never writes, comments or reviews.
+# the developer's in-turn yes. Both locks must hold.
+#   1. Opt-in. Either `self_approval: true` in <repo-root>/.agents/tracker.md, which the DEVELOPER sets
+#      by hand (no script writes it), or `self_approval: true` on the intent named by --intent (issue
+#      #141; intent capture writes it when the developer passes --self-approval). A `self_approval` key
+#      in tracker.md with any value but true forbids both.
+#   2. The PR author equals the logged-in forge user, both read from the forge. GitHub and GitLab only,
+#      over the cli or rest rung; any other forge exits 3 and keeps the real-review rule.
+# --opt-in-only answers lock 1 alone, for an intent that has no PR. It never writes, comments or reviews.
 #
 # Exit codes: 0 = done (resolved / probed / read / listed / opened / approved / merged / already in that
 #             state), 1 = refused or failed (the reason is on stderr), 2 = usage error, 3 = NOT DONE
@@ -722,13 +727,30 @@ rest_viewer() {
     *) return 1 ;;
   esac
 }
-# self_approval_opt_in - 0 when the developer's own `self_approval: true` is in tracker.md. Read only;
-# nothing in this harness writes that field.
-self_approval_opt_in() {
+# self_approval_value <file> - "true", "other" (the key is there with any other value, empty included)
+# or nothing (no file, or no key). Frontmatter only.
+self_approval_value() {
   local v
-  v="$(frontmatter_field "$(root)/.agents/tracker.md" self_approval 2>/dev/null || true)"
+  v="$(frontmatter_field "$1" self_approval 2>/dev/null || true; printf x)"
+  v="${v%x}"
+  [ -n "$v" ] || return 0
   v="$(printf '%s' "$v" | sed -e 's/[[:space:]]*#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s/^[\"']//" -e "s/[\"']\$//" | tr '[:upper:]' '[:lower:]')"
-  [ "$v" = "true" ]
+  if [ "$v" = "true" ]; then echo true; else echo other; fi
+}
+
+# self_approval_opt_in [<intent.md>] - 0 when self-approval is allowed here; 1 with the reason on stderr.
+# The one place this is decided. tracker.md wins when it has the key; the intent counts only when it
+# does not. Read only.
+self_approval_opt_in() {
+  case "$(self_approval_value "$(root)/.agents/tracker.md")" in
+    true) return 0 ;;
+    other)
+      echo "forge: self-approval refused - this project forbids it: .agents/tracker.md has a 'self_approval' value other than true, so the PR needs a real approving review" >&2
+      return 1 ;;
+  esac
+  [ -n "${1:-}" ] && [ "$(self_approval_value "$1")" = "true" ] && return 0
+  echo "forge: self-approval refused - not opted in: the developer sets 'self_approval: true' in .agents/tracker.md by hand, or captures the intent with --self-approval; else the PR needs a real approving review" >&2
+  return 1
 }
 
 # --- approve --------------------------------------------------------------------------------------
@@ -1102,7 +1124,7 @@ esac
 
 FORGE_OVERRIDE=""; ref_arg=""; explain=0; searches=""; repo_override=""; approve_body=""; approve_now=0
 create_head=""; create_base=""; create_title=""; create_body=""; create_body_file=""; create_draft=0
-want_open=0; want_copy=0
+want_open=0; want_copy=0; intent_file=""; opt_in_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --forge)  [ -n "${2:-}" ] || usage; FORGE_OVERRIDE="$2"; shift 2 ;;
@@ -1135,6 +1157,17 @@ while [ $# -gt 0 ]; do
             --body-file) create_body_file="$2" ;;
           esac
           shift 2 ;;
+        *) echo "forge: unknown option: $1" >&2; usage ;;
+      esac ;;
+    # --intent and --opt-in-only belong to `self-approval`.
+    --intent)
+      case "$cmd" in
+        self-approval) [ -n "${2:-}" ] || usage; intent_file="$2"; shift 2 ;;
+        *) echo "forge: unknown option: $1" >&2; usage ;;
+      esac ;;
+    --opt-in-only)
+      case "$cmd" in
+        self-approval) opt_in_only=1; shift ;;
         *) echo "forge: unknown option: $1" >&2; usage ;;
       esac ;;
     --draft)
@@ -1415,6 +1448,15 @@ case "$cmd" in
     ;;
 
   self-approval)
+    if [ -n "$intent_file" ] && [ ! -f "$intent_file" ]; then
+      echo "forge: --intent: no such file: $intent_file" >&2; exit 2
+    fi
+    if [ "$opt_in_only" -eq 1 ]; then
+      [ -n "$intent_file" ] || { echo "forge: --opt-in-only needs --intent <file>" >&2; exit 2; }
+      self_approval_opt_in "$intent_file" || exit 1
+      echo "forge: self-approval opt-in ok"
+      exit 0
+    fi
     need_ref
     st=0; normalize_ref "$ref_arg" || st=$?
     [ "$st" -eq 1 ] && { echo "forge: '$ref_arg' names no pull request" >&2; exit 2; }
@@ -1423,10 +1465,7 @@ case "$cmd" in
     [ "$PLATFORM" = "unknown" ] && not_done "the forge of '$ref_arg' could not be resolved - pass --forge or ask the developer"
     [ -n "$PRID" ] || { echo "forge: '$ref_arg' names a repository, not a pull request" >&2; exit 2; }
     [ -n "$PROJECT" ] || not_done "no repository for this pull request - pass a ref like owner/name#$PRID or the PR URL"
-    if ! self_approval_opt_in; then
-      echo "forge: self-approval refused - this project has not opted in: the developer sets 'self_approval: true' in .agents/tracker.md by hand, and the PR then needs a real approving review" >&2
-      exit 1
-    fi
+    self_approval_opt_in "$intent_file" || exit 1
     case "$PLATFORM" in
       github|gitlab) : ;;
       *) not_done "self-approval cannot be verified on $PLATFORM - the PR still needs a real approving review" ;;

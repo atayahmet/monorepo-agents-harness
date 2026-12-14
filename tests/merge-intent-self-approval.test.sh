@@ -11,6 +11,7 @@
 #   FORGE_REVIEWS        rows the `reviews` subcommand prints, default empty
 #   FORGE_REVIEWS_EXIT   exit code of `reviews`, default 0 (3 = the board cannot be read)
 #   FORGE_SELF           ok (default) | no | unreadable - the answer of `self-approval`
+#   FORGE_OPTIN          ok (default) | no - the answer of `self-approval --opt-in-only`
 #   FORGE_MERGE_EXIT     exit code of a real merge, default 0
 #
 # Run it from anywhere:  bash tests/merge-intent-self-approval.test.sh
@@ -40,18 +41,29 @@ new_fixture() {
 set -uo pipefail
 log="${FORGE_LOG:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.forge-log}"
 printf '%s\n' "$1" >> "$log"
+printf '%s\n' "$*" >> "$log.args"
 sub="${1:-}"; shift || true
 case "$sub" in
   state)
     case "${FORGE_STATE:-OPEN}" in
       UNREADABLE) echo "forge: cannot reach this PR" >&2; exit 3 ;;
       MERGED) echo "state=MERGED" ;;
+      CLOSED) echo "state=CLOSED" ;;
       *) echo "state=OPEN" ;;
     esac ;;
   reviews)
     [ "${FORGE_REVIEWS_EXIT:-0}" -eq 0 ] || { echo "forge: cannot read the board" >&2; exit "$FORGE_REVIEWS_EXIT"; }
     printf '%s' "${FORGE_REVIEWS:-}" ;;
+  resolve)
+    case "${1:-}" in
+      *garbage*) echo "forge: not a PR ref" >&2; exit 2 ;;
+      *) echo "forge=github id=42 project=acme/web" ;;
+    esac ;;
   self-approval)
+    case " $* " in *" --opt-in-only "*)
+      [ "${FORGE_OPTIN:-ok}" = ok ] && { echo "forge: self-approval opt-in ok"; exit 0; }
+      echo "forge: self-approval refused - this project forbids it" >&2; exit 1 ;;
+    esac
     case "${FORGE_SELF:-ok}" in
       ok) echo "forge: self-approval ok author=alice viewer=alice" ;;
       no) echo "forge: self-approval refused - bob is not the author" >&2; exit 1 ;;
@@ -68,7 +80,7 @@ esac
 STUB
   chmod +x "$FIXTURE/forge.sh"
   {
-    printf -- '---\nstatus: %s\npr: 42\n---\n\n# Intent\n\nA test intent.\n' "$status"
+    printf -- '---\nstatus: %s\n%s\n%s\n---\n\n# Intent\n\nA test intent.\n' "$status" "${PR_LINE-pr: 42}" "${MARK-}"
     case "$review" in
       self)      printf '\n## Review\n- Decision: approved\n- Reviewer: alice\n- Date: 2026-12-09\n- Notes: self-approved\n' ;;
       self-note) printf '\n## Review\n- Decision: approved\n- Reviewer: alice\n- Date: 2026-12-09\n- Notes: self-approved; scope is fine\n' ;;
@@ -182,6 +194,119 @@ unset FORGE_REVIEWS_EXIT
 new_fixture approved self
 ts check-intent-approved intent.md >/dev/null
 is "no --pr: self-approval is not asked" "$(forge_asked self-approval)" "no"
+
+# --- the gates pass the intent to forge.sh (issue #141) -----------------------------------------------
+new_fixture approved self
+ts "${CHECK[@]}" >/dev/null
+says "check-intent-approved passes --intent" "$(cat "$FIXTURE/.forge-log.args")" "self-approval 42 --intent intent.md"
+new_fixture approved self
+ts "${MERGE[@]}" --yes >/dev/null
+says "merge-intent-pr passes --intent" "$(cat "$FIXTURE/.forge-log.args")" "self-approval 42 --intent intent.md"
+
+# --- check-intent-self-approvable: every lock, before anything is written (issue #141) -----------------
+PRE=(check-intent-self-approvable intent.md)
+export MARK='self_approval: true'
+# pre <label> <status> <review> <expected exit>   (env for the stub is taken from the caller)
+pre() {
+  new_fixture "$2" "$3"
+  local before; before="$(cat "$FIXTURE/intent.md")"
+  out="$(ts "${PRE[@]}")"; code=$?
+  is "$1" "$code" "$4"
+  is "$1: the intent is not written" "$(cat "$FIXTURE/intent.md")" "$before"
+  is "$1: nothing merged" "$(forge_asked merge)" "no"
+}
+pre "pending marked intent is allowed" pending none 0
+says "it says allowed" "$out" "allowed"
+says "it names the author" "$out" "author alice"
+says "it passes --intent" "$(cat "$FIXTURE/.forge-log.args")" "self-approval 42 --intent intent.md"
+
+FORGE_SELF=no
+export FORGE_SELF
+pre "forge says no: refused" pending none 1
+says "the forge reason is shown" "$out" "not the author"
+export FORGE_SELF=unreadable
+pre "unreadable author: cannot tell" pending none 3
+unset FORGE_SELF
+
+export FORGE_REVIEWS_EXIT=3
+pre "unreadable board: cannot tell" pending none 3
+is "forge self-approval not asked then" "$(forge_asked self-approval)" "no"
+unset FORGE_REVIEWS_EXIT
+
+export FORGE_REVIEWS="$(printf 'bob\tCHANGES_REQUESTED\t2026-12-09T10:00:00Z\n')"
+pre "a change request refuses" pending none 1
+says "it names who asked for changes" "$out" "requested changes"
+unset FORGE_REVIEWS
+
+pre "a rejected intent is refused" rejected none 1
+pre "a Review section without the marker is refused" approved plain 1
+pre "an existing self-approved record is allowed" approved self 0
+
+export FORGE_STATE=MERGED
+pre "a merged PR is allowed" pending none 0
+says "it says the PR is merged" "$out" "merged"
+export FORGE_STATE=CLOSED
+pre "a closed PR is refused" pending none 1
+says "it says closed" "$out" "closed"
+export FORGE_STATE=UNREADABLE
+pre "an unreadable PR: cannot tell" pending none 3
+unset FORGE_STATE
+
+export PR_LINE=""
+pre "no pr: field is allowed" pending none 0
+says "it says there is no PR" "$out" "no PR"
+is "no PR: the board is not read" "$(forge_asked reviews)" "no"
+says "no PR: only the opt-in is asked" "$(cat "$FIXTURE/.forge-log.args")" "--opt-in-only --intent intent.md"
+export FORGE_OPTIN=no
+pre "no PR and the project forbids it" pending none 1
+says "it says why" "$out" "forbids"
+unset FORGE_OPTIN
+export PR_LINE="pr: <optional PR URL or #number>"
+pre "the template placeholder is no PR" pending none 0
+export PR_LINE="pr: garbage"
+pre "an unreadable pr: value is refused, never 'no PR'" pending none 1
+unset PR_LINE
+
+new_fixture pending none
+out="$(ts "${PRE[@]}" --pr 42)"; code=$?
+is "--pr is accepted" "$code" "0"
+is "--yes is refused on the pre-check" "$(ts_code "${PRE[@]}" --yes)" "2"
+
+export MARK=''
+pre "an intent without the mark is refused" pending none 1
+says "it points at --approve" "$out" "--approve"
+unset MARK
+
+# --- the real forge.sh behind the real gates (only gh is a stub) ---------------------------------------
+real_fixture() {  # real_fixture <tracker body> <mark line>
+  rm -rf "$FIXTURE"; mkdir -p "$FIXTURE/bin" "$FIXTURE/.agents"
+  cp "$TS_SRC" "$REPO/core/scripts/forge.sh" "$FIXTURE/"
+  git -C "$FIXTURE" init -q
+  git -C "$FIXTURE" remote add origin https://github.com/acme/web.git
+  [ -z "$1" ] || printf '%s\n' "$1" > "$FIXTURE/.agents/tracker.md"
+  printf -- '---\nstatus: approved\npr: 42\n%s\n---\n\n## Review\n- Decision: approved\n- Notes: self-approved\n' "$2" > "$FIXTURE/intent.md"
+  cat > "$FIXTURE/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  auth) exit 0 ;;
+  pr) case " $* " in
+        *" --json author "*) printf 'alice\n' ;;
+        *" --json state,"*) printf 'state=OPEN title=T mergeable=MERGEABLE status=CLEAN\n' ;;
+      esac ;;
+  api) printf 'alice\n' ;;
+esac
+exit 0
+STUB
+  chmod +x "$FIXTURE/bin/gh"
+}
+real() { ( cd "$FIXTURE" && env -u GITHUB_TOKEN -u HARNESS_FORGE PATH="$FIXTURE/bin:/usr/bin:/bin" bash ./task-state.sh "$@" 2>&1 ); }
+real_fixture "" "self_approval: true"
+out="$(real "${CHECK[@]}")"; is "real scripts: a marked intent passes the gate" "$?" "0"
+says "real scripts: the source is self-approval" "$out" "self-approved by alice"
+real_fixture "" "author: alice"
+real "${CHECK[@]}" >/dev/null; is "real scripts: an unmarked intent is refused" "$?" "1"
+real_fixture $'---\nself_approval: false\n---' "self_approval: true"
+real "${CHECK[@]}" >/dev/null; is "real scripts: project false refuses the mark" "$?" "1"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

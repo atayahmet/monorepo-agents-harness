@@ -1,6 +1,6 @@
 ---
 name: monorepo-harness-intent
-description: Capture a new intent, review pending intents and approve/reject them, or approve/reject an intent from its PR link, with --pr [--draft] opening the intent's PR. Use when the user types /monorepo-harness-intent, describes a new feature/problem without being in an active coding task, asks to review pending intents, asks to approve an intent from its PR link, asks to reject an intent from its PR link, or asks to capture an intent and open its PR (--pr).
+description: Capture a new intent, review pending intents and approve/reject them, or approve/reject an intent from its PR link, with --pr [--draft] opening the intent's PR and --self-approval letting its author approve it. Use when the user types /monorepo-harness-intent, describes a new feature/problem without being in an active coding task, asks to review pending intents, asks to approve an intent from its PR link, asks to reject an intent from its PR link, asks to capture an intent and open its PR (--pr), or asks to capture an intent its author may approve (--self-approval).
 ---
 
 Follow the shared instructions in
@@ -26,7 +26,7 @@ Follow the shared instructions in
    record `status: approved` plus a `## Review` section on each PR's own branch, commit and push
    it, submit an approving review via
    `bash .agents/monorepo-agents-harness/core/scripts/forge.sh approve <ref> --yes` (and never
-   through the intent file; skip it on a PR that `forge.sh self-approval <ref>` clears), then ask a
+   through the intent file; skip it on a PR that `forge.sh self-approval <ref> --intent <intent.md>` clears), then ask a
    separate merge question and merge via `task-state.sh merge-intent-pr <intent.md> --pr <ref> --yes`
    only when the PR carries a real approving review or the skill's self-approval path.
 5. If the user passes `--reject <PR-url> [<PR-url> ...]`: follow the skill's "Workflow — Reject" —
@@ -38,6 +38,10 @@ Follow the shared instructions in
    default branch, commit only the intent file, `git push -u origin intent/<slug>`, then open the PR via
    `bash .agents/monorepo-agents-harness/core/scripts/forge.sh create --head intent/<slug> --title <subject> --body-file <file> [--draft] --yes`
    and record `pr: <url>` in a second commit. It is never a review decision: no approve, no merge.
+7. If the user passes `--self-approval` with a description (alone or with `--pr [--draft]`): follow the
+   Capture steps and the skill's "With `--self-approval`" and write `self_approval: true` in the new
+   intent's frontmatter. Only this flag writes that field. With `--approve`, `--reject` or `review` it is
+   a usage error. It is not an approval.
 
 This skill captures (and with `--pr` opens the intent's PR), reviews, approves from a PR link, and rejects from a PR link — it does not
 create task directories, plans, or specs.

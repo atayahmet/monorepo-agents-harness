@@ -19,8 +19,13 @@ Follow the shared instructions in
    read the PR, and it names the MCP server or project skill that could), read it with that mechanism
    using your own tools and apply the same rule — and if you cannot, say so and stop. **Never** re-run
    without `--pr` to get a "yes" out of the file.
+   **A marked intent** (`self_approval: true`): when that check refuses and the intent has no
+   `## Review` section, do not stop yet. Follow the skill's "A marked intent" steps: run
+   `bash .agents/monorepo-agents-harness/core/scripts/task-state.sh check-intent-self-approvable <intent.md>`
+   (read-only), then ask **"Self-approve this intent and continue?"** and write nothing before a yes.
 2. If the intent has a `pr:` field, push the commit carrying its `## Review` section to that PR's
    branch (`git push <remote> <sha>:<branch>`) and report the remote ref. No `pr:` field → skip.
+   A merged PR → skip.
 3. Confirm the workspace scope (primary + secondary) and propose 3-5 phases — a phase is worth its
    own review. **Do not take the secondary workspaces from the intent's wording alone:** before
    proposing phases, list every workspace that consumes what the intent touches (the workspace list,

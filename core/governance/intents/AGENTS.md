@@ -114,16 +114,29 @@ so the decision is visible where an approval would have been, `core/scripts/forg
 submits a real approving review (the file's `status: approved` is never the merge gate), and the PR
 is merged through `core/scripts/task-state.sh merge-intent-pr` only when that review exists.
 
-**Self-approval (issue #135).** A one-maintainer project cannot get that review: the forge refuses a
-review on one's own PR. The developer opts in by hand with `self_approval: true` in
-`.agents/tracker.md` (no script and no agent writes it). Then, and only when
-`core/scripts/forge.sh self-approval <ref>` confirms that the PR author is the logged-in forge user,
-`--approve` skips `forge.sh approve`, writes `Notes: self-approved` in the Review section, and
-`merge-intent-pr` / `check-intent-approved` (so Dispatch too) accept the PR on the developer's in-turn
-yes plus that section — still refusing it when a reviewer asked for changes. The forge keeps no record
-of such an approval; the intent's Review section is the record. A PR written by someone
-else always needs a real approving review; the opt-in is the developer's statement that they are the only
-reviewer, so a project with other reviewers must not set it. The rc.7 rule stands: a file line alone never approves.
+**Self-approval (issues #135, #141).** A one-maintainer project cannot get that review: the forge
+refuses a review on one's own PR. It is allowed in two ways:
+
+- **The whole project:** the developer sets `self_approval: true` in `.agents/tracker.md` by hand (no
+  script and no agent writes it).
+- **One intent:** **`self_approval: true`** on an intent. Only `/monorepo-harness-intent --self-approval`
+  writes it, at capture. It is optional and left out of the template above on purpose: never add it by
+  hand for someone else, and never copy it from another intent.
+
+A `self_approval` key in `tracker.md` with any other value forbids both.
+
+Then, and only when `core/scripts/forge.sh self-approval <ref> --intent <intent.md>` confirms that the PR
+author is the logged-in forge user, `--approve` skips `forge.sh approve`, writes `Notes: self-approved` in
+the Review section, and `merge-intent-pr` / `check-intent-approved` (so Dispatch too) accept the PR on the
+developer's in-turn yes plus that section — still refusing it when a reviewer asked for changes. For a
+marked intent, Dispatch can record that section itself: it runs
+`core/scripts/task-state.sh check-intent-self-approvable` first, asks one yes, then writes. An intent with
+no PR has no author to check, so the opt-in and the yes decide. The forge keeps no record of such an
+approval; the intent's Review section is the record. A PR written by someone else always needs a real
+approving review. The project opt-in is the developer's statement that they are the only reviewer, so a
+project with other reviewers must not set it, and sets `self_approval: false` to block the per-intent
+mark. The gate cannot tell a flag-written field from one an agent added; the yes and the author check
+limit that risk. The rc.7 rule stands: a file line alone never merges a PR.
 
 On the reject path the section is committed to the PR's own branch and the PR is merged through
 `core/scripts/task-state.sh merge-intent-pr --reject`, whose gate is the file's own
