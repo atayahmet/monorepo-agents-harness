@@ -19,7 +19,8 @@
 #   default-branch       print the branch a PR targets when --base is absent (origin/HEAD, main, master)
 #   approve <ref>        submit one approving review on the PR, or refuse; --explain to see the plan
 #   self-approval <ref>  may this PR be self-approved? exit 0 only when the project or the intent opted
-#                        in AND the PR author is the logged-in user; read-only (1 = no, 3 = cannot tell)
+#                        in, the PR author is the logged-in user and the PR changes intent files only;
+#                        read-only (1 = no, 3 = cannot tell)
 #   merge   <ref>        merge the PR with a merge commit, or refuse; --explain to see the plan only
 #   paste   <ref>        print the developer-facing manual steps for this forge
 #
@@ -31,7 +32,7 @@
 #   forge.sh create --head <branch> --title <text> (--body <text> | --body-file <file>) [--base <branch>]
 #                   [--draft] [--yes] [--open] [--copy] [--explain]
 #   forge.sh approve <ref> [--body <text>] [--yes] [--explain]
-#   forge.sh self-approval <ref> [--intent <file>]
+#   forge.sh self-approval <ref> --intent <file>
 #   forge.sh self-approval --opt-in-only --intent <file>
 #   forge.sh merge <ref> [--explain]
 #   forge.sh paste <ref>
@@ -112,14 +113,18 @@
 #
 # Self-approval (issue #135): GitHub refuses a review on one's own PR, so a one-maintainer project can
 # never satisfy the approving-review gate. `self-approval` answers whether the gate may be swapped for
-# the developer's in-turn yes. Both locks must hold.
+# the developer's in-turn yes. Three locks must hold.
 #   1. Opt-in. Either `self_approval: true` in <repo-root>/.agents/tracker.md, which the DEVELOPER sets
 #      by hand (no script writes it), or `self_approval: true` on the intent named by --intent (issue
-#      #141; intent capture writes it when the developer passes --self-approval). A `self_approval` key
-#      in tracker.md with any value but true forbids both.
-#   2. The PR author equals the logged-in forge user, both read from the forge. GitHub and GitLab only,
-#      over the cli or rest rung; any other forge exits 3 and keeps the real-review rule.
-# --opt-in-only answers lock 1 alone, for an intent that has no PR. It never writes, comments or reviews.
+#      #141; intent capture writes it when the developer passes --self-approval). A `self_approval` line
+#      with any value but true forbids both, in this checkout's tracker.md, the main checkout's, or the
+#      default branch's.
+#   2. The PR author equals the logged-in forge user, both read from the forge.
+#   3. The PR changes intent files only (`.agents/intents/intent_*.md`), the --intent file included, so
+#      this path can never merge code. Under 100 files.
+# Locks 2 and 3 are GitHub and GitLab only, over the cli or rest rung; any other forge exits 3 and keeps
+# the real-review rule. --opt-in-only answers lock 1 alone, for an intent that has no PR. It never writes,
+# comments or reviews.
 #
 # Exit codes: 0 = done (resolved / probed / read / listed / opened / approved / merged / already in that
 #             state), 1 = refused or failed (the reason is on stderr), 2 = usage error, 3 = NOT DONE
@@ -216,8 +221,8 @@ normalize_ref() {
   raw="${raw//[<>]/}"
   [ -n "$raw" ] || return 1
   # An unexpanded template value is not a malformed ref, it is no ref at all.
-  case "$raw" in
-    *optional*|*none*|*PR\ URL*|*"{{"*|*"}}"*) return 1 ;;
+  case "$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')" in
+    "optional pr url or #number"|none|"{{"*"}}") return 1 ;;
   esac
 
   # scp-style remotes and URLs first: a host in the ref is the strongest evidence there is.
@@ -553,6 +558,9 @@ cli_state() {
         -q '"state=" + ((.state // "") | ascii_upcase) + " title=" + (.title // "") + " mergeable=" + (.mergeable // "") + " status=" + (.mergeStateStatus // "")' \
         2>/dev/null ;;
     gitlab)
+      local json
+      json="$(glab mr view "$2" -F json 2>/dev/null | jq -r 'if .state then "state=" + (.state | ascii_upcase | if . == "OPENED" then "OPEN" else . end) else empty end' 2>/dev/null || true)"
+      if [ -n "$json" ]; then printf '%s\n' "$json"; return 0; fi
       glab mr view "$2" 2>/dev/null | awk '
         /^!\[Merged\]/ { s="MERGED" }
         /Status:.*Merged/ { s="MERGED" }
@@ -727,30 +735,85 @@ rest_viewer() {
     *) return 1 ;;
   esac
 }
-# self_approval_value <file> - "true", "other" (the key is there with any other value, empty included)
-# or nothing (no file, or no key). Frontmatter only.
-self_approval_value() {
+# self_approval_forbids - reads a tracker.md on stdin; 0 when any line that starts with the
+# `self_approval` key has a value other than true. It does not use the frontmatter reader on purpose: a
+# blank first line, a byte order mark or missing `---` lines must not turn a "false" into "no setting".
+self_approval_forbids() {
+  LC_ALL=C sed -e $'1s/^\xef\xbb\xbf//' \
+    | grep -iE "^[[:space:]]*[\"']?self_approval[\"']?[[:space:]]*:" \
+    | sed -e 's/^[^:]*://' -e 's/[[:space:]]*#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s/^[\"']//" -e "s/[\"']\$//" \
+    | tr '[:upper:]' '[:lower:]' | grep -vx true >/dev/null
+}
+
+# self_approval_forbidden - 0 and prints where, when any copy of tracker.md forbids it: this checkout,
+# the main checkout (tracker.md is often uncommitted, so a worktree lacks it), or the default branch,
+# local or origin's. The checked-out branch is often the intent's own, cut before the project said no.
+# Nothing is fetched here: the caller fetches the default branch first.
+self_approval_forbidden() {
+  local r main def ref
+  r="$(root)"
+  if [ -f "$r/.agents/tracker.md" ] && self_approval_forbids < "$r/.agents/tracker.md"; then
+    printf '%s' ".agents/tracker.md"; return 0
+  fi
+  main="$(git -C "$r" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+  if [ -n "$main" ] && [ -f "$main/.agents/tracker.md" ] && self_approval_forbids < "$main/.agents/tracker.md"; then
+    printf '%s' "the main checkout's .agents/tracker.md"; return 0
+  fi
+  def="$(default_branch || true)"
+  [ -n "$def" ] || return 1
+  for ref in "refs/heads/$def" "refs/remotes/origin/$def"; do
+    if git -C "$r" show "$ref:.agents/tracker.md" 2>/dev/null | self_approval_forbids; then
+      printf '%s' ".agents/tracker.md on ${ref#refs/*/}"; return 0
+    fi
+  done
+  return 1
+}
+
+# self_approval_marked <file> - 0 when the file's frontmatter says `self_approval: true`.
+self_approval_marked() {
   local v
-  v="$(frontmatter_field "$1" self_approval 2>/dev/null || true; printf x)"
-  v="${v%x}"
-  [ -n "$v" ] || return 0
+  v="$(frontmatter_field "$1" self_approval 2>/dev/null || true)"
   v="$(printf '%s' "$v" | sed -e 's/[[:space:]]*#.*$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s/^[\"']//" -e "s/[\"']\$//" | tr '[:upper:]' '[:lower:]')"
-  if [ "$v" = "true" ]; then echo true; else echo other; fi
+  [ "$v" = "true" ]
 }
 
 # self_approval_opt_in [<intent.md>] - 0 when self-approval is allowed here; 1 with the reason on stderr.
-# The one place this is decided. tracker.md wins when it has the key; the intent counts only when it
-# does not. Read only.
+# The one place this is decided. A forbid wins over everything; then this checkout's project opt-in; then
+# the intent's own mark. Read only.
 self_approval_opt_in() {
-  case "$(self_approval_value "$(root)/.agents/tracker.md")" in
-    true) return 0 ;;
-    other)
-      echo "forge: self-approval refused - this project forbids it: .agents/tracker.md has a 'self_approval' value other than true, so the PR needs a real approving review" >&2
-      return 1 ;;
-  esac
-  [ -n "${1:-}" ] && [ "$(self_approval_value "$1")" = "true" ] && return 0
+  local where
+  if where="$(self_approval_forbidden)"; then
+    echo "forge: self-approval refused - this project forbids it: $where has a 'self_approval' value other than true, so the PR needs a real approving review" >&2
+    return 1
+  fi
+  self_approval_marked "$(root)/.agents/tracker.md" && return 0
+  [ -n "${1:-}" ] && self_approval_marked "$1" && return 0
   echo "forge: self-approval refused - not opted in: the developer sets 'self_approval: true' in .agents/tracker.md by hand, or captures the intent with --self-approval; else the PR needs a real approving review" >&2
   return 1
+}
+
+# finding 1: a self-approved PR may carry intent files only, the named one included.
+INTENT_PATH_RE='^([^/]+/)*\.agents/intents/intent_[^/]+\.md$'
+
+# pr_files <platform> <id> <project> <host> - one "<new path><TAB><old path>" line per changed file, at
+# most 100. Non-zero when the list cannot be read.
+pr_files() {
+  local p="$1" id="$2" proj="$3" host="$4" body path
+  case "$p" in
+    github) path="repos/$proj/pulls/$id/files?per_page=100" ;;
+    gitlab) path="projects/$(url_encode "$proj")/merge_requests/$id/diffs?per_page=100" ;;
+    *) return 1 ;;
+  esac
+  case "$p:$MECHANISM" in
+    github:cli)  body="$(gh api "$path" 2>/dev/null)" || return 1 ;;
+    gitlab:cli)  body="$(glab api "$path" 2>/dev/null)" || return 1 ;;
+    *:rest)      body="$(rest_get "$p" "$host" "/$path")" || return 1 ;;
+    *) return 1 ;;
+  esac
+  case "$p" in
+    github) printf '%s' "$body" | jq -r '.[] | [.filename, (.previous_filename // "")] | @tsv' 2>/dev/null ;;
+    gitlab) printf '%s' "$body" | jq -r '.[] | [.new_path, .old_path] | @tsv' 2>/dev/null ;;
+  esac
 }
 
 # --- approve --------------------------------------------------------------------------------------
@@ -1458,6 +1521,7 @@ case "$cmd" in
       exit 0
     fi
     need_ref
+    [ -n "$intent_file" ] || { echo "forge: self-approval <ref> needs --intent <file>" >&2; exit 2; }
     st=0; normalize_ref "$ref_arg" || st=$?
     [ "$st" -eq 1 ] && { echo "forge: '$ref_arg' names no pull request" >&2; exit 2; }
     [ "$st" -eq 2 ] && { echo "forge: '$ref_arg' is not a PR ref this harness can read" >&2; exit 2; }
@@ -1481,6 +1545,30 @@ case "$cmd" in
     a_lc="$(printf '%s' "$author" | tr '[:upper:]' '[:lower:]')"; v_lc="$(printf '%s' "$viewer" | tr '[:upper:]' '[:lower:]')"
     if [ "$a_lc" != "$v_lc" ]; then
       echo "forge: self-approval refused - $viewer is not the author of PR $PRID ($author), so another person can review it" >&2
+      exit 1
+    fi
+    intent_rel="$(cd "$(dirname "$intent_file")" && git rev-parse --show-prefix 2>/dev/null)$(basename "$intent_file")" \
+      || not_done "could not place '$intent_file' in the repository - the PR still needs a real approving review"
+    changed="$(pr_files "$PLATFORM" "$PRID" "$PROJECT" "$HOST")" \
+      || not_done "could not read the changed files of PR $PRID on $PLATFORM - the PR still needs a real approving review"
+    count=0; found=0
+    while IFS=$'\t' read -r new old; do
+      [ -n "$new" ] || continue
+      count=$((count+1))
+      for f in "$new" "$old"; do
+        [ -z "$f" ] && continue
+        if ! [[ "$f" =~ $INTENT_PATH_RE ]]; then
+          echo "forge: self-approval refused - PR $PRID also changes $f; only a PR that changes intent files alone can be self-approved" >&2
+          exit 1
+        fi
+      done
+      [ "$new" = "$intent_rel" ] && found=1
+    done <<< "$changed"
+    if [ "$count" -ge 100 ]; then
+      echo "forge: self-approval refused - PR $PRID changes 100 files or more, which is not an intent PR" >&2; exit 1
+    fi
+    if [ "$found" -ne 1 ]; then
+      echo "forge: self-approval refused - PR $PRID does not change $intent_rel, so it is not this intent's PR" >&2
       exit 1
     fi
     printf 'forge: self-approval ok author=%s viewer=%s\n' "$author" "$viewer"

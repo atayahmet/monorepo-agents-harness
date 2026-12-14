@@ -267,10 +267,12 @@ own pull request`). There are two ways to allow it:
   **you never write that field**.
 - **One intent:** the intent carries `self_approval: true`. Only capture with `--self-approval` writes it.
 
-A `self_approval` key in `tracker.md` with any other value forbids both. A PR is then *self-approvable*
+A `self_approval` key in `tracker.md` with any other value forbids both. The script looks for it in this
+checkout, in the main checkout and on the default branch. A PR is then *self-approvable*
 only when
 `bash .agents/monorepo-agents-harness/core/scripts/forge.sh self-approval <ref> --intent <intent.md>`
-exits 0: it is allowed **and** the forge says the PR author is the logged-in user. For such a PR the
+exits 0: it is allowed, the forge says the PR author is the logged-in user **and** the PR changes intent
+files only, this one included. A PR that also changes anything else needs a real review. For such a PR the
 decision is the developer's yes in step 3 and the `## Review` section, no forge review is submitted, and
 the merge gate accepts it (see steps 4–6). Exit 1 (not allowed, or another author) and exit 3 (cannot
 tell) mean the normal path: a real approving review. A PR written by someone else always needs one. The
@@ -294,7 +296,10 @@ reviewers must not set it; it sets `self_approval: false` to block the per-inten
    - The PR is already merged → **skip** the git and forge operations and say so; the intent file
      is untouched.
 3. **One batch consent, plus one optional note.** Show every resolvable PR with its intent title,
-   then ask **"Approve these N intents and record the decisions on their PRs?"** (yes / no). Before
+   then ask **"Approve these N intents and record the decisions on their PRs?"** (yes / no). Check out
+   that PR's head branch before this check, because the intent file and its mark live there; stop if the
+   working tree is not clean, and switch back to the branch you started on when the batch ends. Run
+   `git fetch origin <default>` first, so a project that now forbids self-approval is seen. Before
    asking, run `forge.sh self-approval <ref> --intent <intent.md>` per PR (read-only) and mark each PR that exits 0 as
    **"self-approved: you are the only reviewer, no forge review"** in the list; say when the check
    could not be made (exit 3). Ask, and in
@@ -378,8 +383,14 @@ parent link are in ADR
    been agreed to yet. The one exception is a marked intent (next bullet).
    - **A marked intent (`self_approval: true`, issue #141).** Read this field before the check above. A
      real approving review still wins and is recorded like any other. When the check refuses, the
-     intent is marked and it has no `## Review` section, do this. For an intent with a PR, be on the
-     PR's head branch first (fetch it as Approve step 1 does; stop if the working tree is not clean).
+     intent is marked and it has no `## Review` section, do this.
+     - **Get onto the right branch first** (only when the intent has a PR). First run
+       `bash .agents/monorepo-agents-harness/core/scripts/forge.sh state <ref>`. OPEN → fetch and switch to
+       the PR's head branch, as Approve step 1 does. MERGED → switch to the default branch and
+       fast-forward it; do not fetch the PR's branch, it may be gone. CLOSED or exit 3 → report and stop.
+       Stop if the working tree is not clean, and remember the branch you started on.
+     - Run `git fetch origin <default>` before the pre-check, so a project that now forbids
+       self-approval is seen.
      1. Run `bash .agents/monorepo-agents-harness/core/scripts/task-state.sh check-intent-self-approvable <intent.md>`
         (read-only; it uses the intent's `pr:`). Exit 1 is a refusal and exit 3 means it could not
         look: report the reason and stop. Write nothing.
@@ -393,6 +404,8 @@ parent link are in ADR
         branch, never a force-push. A **merged** PR: write the file only; commit and push nothing, and
         skip steps 2 and 9. No PR: write the file only.
      5. Run the check at the top of this step again. It must pass before dispatch goes on.
+     - When dispatch ends, switch back to the branch you started on; git carries the uncommitted
+       `## Dispatch` block and `tracker.md` with you. If git refuses, stay and say which branch holds them.
    - **The approval could not be read** (no mechanism reaches that forge, or the PR is unreadable) →
      the approval is **UNKNOWN**, which is neither a yes nor a no. Report that in those words and stop.
      **Never** re-run without `--pr` to fall through to the file's own `status: approved`: the agent
@@ -492,7 +505,8 @@ parent link are in ADR
    d. **On an answer, write `<repo-root>/.agents/tracker.md`** — frontmatter `tracker:`,
       `target:` (a GitHub `owner/name`, a Jira project key, a Linear team key) and `confirmed:`
       (today's date), plus a line of prose saying the harness reads it and that editing it by hand
-      is fine. It is the consumer's own file: not `.harness-map.json`, not a bundle file.
+      is fine. It is the consumer's own file: not `.harness-map.json`, not a bundle file. Keep every other
+      key and line of an existing file; never drop, add or change `self_approval`.
    **If the confirmed platform is not `github`, `jira` or `linear`, ask the developer how their team
    files work in it and what its target is** (a project key, a board, a URL shape, a CLI they
    already run), and record that answer. The harness does not guess at a platform it does not know

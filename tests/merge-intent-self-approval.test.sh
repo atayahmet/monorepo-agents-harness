@@ -277,36 +277,98 @@ pre "an intent without the mark is refused" pending none 1
 says "it points at --approve" "$out" "--approve"
 unset MARK
 
+# --- only real placeholders are "no PR"; a record without a Review is refused (findings 4, nit 2) -------
+export MARK='self_approval: true'
+for url in https://github.com/acme/optional-kit/pull/7 https://github.com/noneofus/web/pull/7; do
+  export PR_LINE="pr: $url"
+  new_fixture pending none
+  out="$(ts "${PRE[@]}")"
+  says "$url is a PR: the board is read" "$(forge_asked reviews)" "yes"
+  not_says "$url is not 'no PR'" "$out" "no PR"
+done
+export PR_LINE="pr: {{PR_URL}}"
+pre "{{PR_URL}} is no PR" pending none 0
+says "it says there is no PR ({{PR_URL}})" "$out" "no PR"
+unset PR_LINE
+pre "approved with no Review section is refused" approved none 1
+says "it says why (no Review)" "$out" "no ## Review section"
+unset MARK
+
 # --- the real forge.sh behind the real gates (only gh is a stub) ---------------------------------------
+RI=.agents/intents/intent_x.md
+RCHECK=(check-intent-approved "$RI" --pr 42)
 real_fixture() {  # real_fixture <tracker body> <mark line>
   rm -rf "$FIXTURE"; mkdir -p "$FIXTURE/bin" "$FIXTURE/.agents"
   cp "$TS_SRC" "$REPO/core/scripts/forge.sh" "$FIXTURE/"
   git -C "$FIXTURE" init -q
   git -C "$FIXTURE" remote add origin https://github.com/acme/web.git
   [ -z "$1" ] || printf '%s\n' "$1" > "$FIXTURE/.agents/tracker.md"
-  printf -- '---\nstatus: approved\npr: 42\n%s\n---\n\n## Review\n- Decision: approved\n- Notes: self-approved\n' "$2" > "$FIXTURE/intent.md"
+  mkdir -p "$FIXTURE/.agents/intents"
+  printf -- '---\nstatus: approved\npr: 42\n%s\n---\n\n## Review\n- Decision: approved\n- Notes: self-approved\n' "$2" > "$FIXTURE/$RI"
+  : > "$FIXTURE/calls.log"
   cat > "$FIXTURE/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >> "${CALL_LOG:-/dev/null}"
 case "${1:-}" in
   auth) exit 0 ;;
   pr) case " $* " in
         *" --json author "*) printf 'alice\n' ;;
         *" --json state,"*) printf 'state=OPEN title=T mergeable=MERGEABLE status=CLEAN\n' ;;
+        *" merge "*) echo merged ;;
       esac ;;
-  api) printf 'alice\n' ;;
+  api) case "$*" in
+         *"/files"*) printf '[{"filename":"%s"}]\n' "${FILE:-.agents/intents/intent_x.md}" ;;
+         *reviews*) : ;;
+         *) printf 'alice\n' ;;
+       esac ;;
 esac
 exit 0
 STUB
   chmod +x "$FIXTURE/bin/gh"
 }
-real() { ( cd "$FIXTURE" && env -u GITHUB_TOKEN -u HARNESS_FORGE PATH="$FIXTURE/bin:/usr/bin:/bin" bash ./task-state.sh "$@" 2>&1 ); }
+real() { ( cd "$FIXTURE" && env -u GITHUB_TOKEN -u HARNESS_FORGE PATH="$FIXTURE/bin:/usr/bin:/bin" CALL_LOG="$FIXTURE/calls.log" bash ./task-state.sh "$@" 2>&1 ); }
 real_fixture "" "self_approval: true"
-out="$(real "${CHECK[@]}")"; is "real scripts: a marked intent passes the gate" "$?" "0"
+out="$(real "${RCHECK[@]}")"; is "real scripts: a marked intent passes the gate" "$?" "0"
 says "real scripts: the source is self-approval" "$out" "self-approved by alice"
 real_fixture "" "author: alice"
-real "${CHECK[@]}" >/dev/null; is "real scripts: an unmarked intent is refused" "$?" "1"
+real "${RCHECK[@]}" >/dev/null; is "real scripts: an unmarked intent is refused" "$?" "1"
 real_fixture $'---\nself_approval: false\n---' "self_approval: true"
-real "${CHECK[@]}" >/dev/null; is "real scripts: project false refuses the mark" "$?" "1"
+real "${RCHECK[@]}" >/dev/null; is "real scripts: project false refuses the mark" "$?" "1"
+
+real_fixture "" "self_approval: true"
+out="$(FILE=src/pay.js real merge-intent-pr "$RI" --yes)"; is "real scripts: a code PR is not merged" "$?" "1"
+is "real scripts: gh was never asked to merge it" "$(grep -c '^pr merge' "$FIXTURE/calls.log")" "0"
+real_fixture "" "self_approval: true"
+real merge-intent-pr "$RI" --yes >/dev/null; is "real scripts: an intent-only PR merges" "$?" "0"
+
+# GitLab through glab: the state read must work from JSON, and from the text form (nit 4).
+gitlab_stub() {  # gitlab_stub <json|text>
+  real_fixture "" "self_approval: true"
+  git -C "$FIXTURE" remote set-url origin https://gitlab.com/acme/web.git
+  cat > "$FIXTURE/bin/glab" <<STUB
+#!/usr/bin/env bash
+case "\$1" in
+  auth) exit 0 ;;
+  mr) case " \$* " in
+        *" -F json "*) [ $1 = json ] || exit 1; printf '{"state":"opened","author":{"username":"alice"}}\n' ;;
+        *) if [ $1 = json ]; then printf 'title:\tT\nstate:\topen\n'; else printf 'title: T\nStatus: Open\n'; fi ;;
+      esac ;;
+  api) case "\$*" in
+         *diffs*) printf '[{"new_path":".agents/intents/intent_x.md","old_path":".agents/intents/intent_x.md"}]\n' ;;
+         *approvals*|*reviewers*|*approval_state*) printf '{}\n' ;;
+         *) printf '{"username":"alice"}\n' ;;
+       esac ;;
+esac
+exit 0
+STUB
+  chmod +x "$FIXTURE/bin/glab"
+}
+gitlab_stub json
+out="$(real "${RCHECK[@]/check-intent-approved/check-intent-self-approvable}")"
+says "GitLab: a marked intent passes the pre-check" "$out" "allowed (PR 42 open"
+says "GitLab: the state is read from JSON" "$(cd "$FIXTURE" && PATH="$FIXTURE/bin:/usr/bin:/bin" bash ./forge.sh state 42 2>&1)" "state=OPEN "
+gitlab_stub text
+says "GitLab: the older text form still reads" "$(cd "$FIXTURE" && PATH="$FIXTURE/bin:/usr/bin:/bin" bash ./forge.sh state 42 2>&1)" "state=OPEN "
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

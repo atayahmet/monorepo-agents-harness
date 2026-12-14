@@ -7,7 +7,9 @@ Intents capture stakeholder requests before they're scoped into engineering work
 `/monorepo-harness-intent --self-approval <description>` (also with `--pr [--draft]`) writes
 `self_approval: true` on that one intent. Its author may then approve it at
 `/monorepo-harness-intent-dispatch` with one yes, with no approving review from another person. A
-`self_approval` key in `.agents/tracker.md` with any value but `true` forbids this.
+`self_approval` key in `.agents/tracker.md` with any value but `true` forbids this, also when it is only
+on the default branch or in the main checkout. A self-approved PR must change intent files only; a PR with
+any other file needs a real review.
 
 A capture without `--pr` first runs `core/scripts/sync-default-branch.sh`, as
 `/monorepo-harness-spec` does (issue #123): in the main checkout it switches to the default branch and

@@ -94,8 +94,8 @@ Follow the shared instructions in
    `no issue yet`, keep going with the remaining phases, and never report an issue that does not
    exist. Exit 1 means nothing was created — including a refused `--parent` link, which is atomic — so
    do not name that phase as filed.
-8. **Ask whether to merge the intent PR — the last step** (skill step 9). No `pr:` field → skip
-   silently. Otherwise show the read-only summary first, then ask:
+8. **Ask whether to merge the intent PR — the last step** (skill step 9). No `pr:` field, or a PR
+   that is already merged → skip silently. Otherwise show the read-only summary first, then ask:
 
    ```
    bash .agents/monorepo-agents-harness/core/scripts/task-state.sh merge-intent-pr <intent.md>

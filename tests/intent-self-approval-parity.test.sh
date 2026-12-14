@@ -36,9 +36,19 @@ says "skill: a real review wins" "$skill" "A real approving review still wins"
 says "skill: merged PR is not pushed" "$skill" "A **merged** PR: write the file only; commit and push nothing"
 says "skill: project can forbid it" "$skill" 'A `self_approval` key in `tracker.md` with any other value forbids both'
 
+# review findings and nits
+says "skill: approve checks out the PR branch before the check" "$skill" "Check out that PR's head branch before this check"
+says "skill: dispatch reads the PR state first" "$skill" 'First run `bash .agents/monorepo-agents-harness/core/scripts/forge.sh state <ref>`'
+says "skill: a merged PR stays on the default branch" "$skill" "MERGED → switch to the default branch"
+says "skill: fetch before the pre-check" "$skill" "git fetch origin <default>\` before the pre-check"
+says "skill: switch back after dispatch" "$skill" "switch back to the branch you started on"
+says "skill: tracker.md keys are kept" "$skill" "Keep every other key and line of an existing file"
+says "skill: only intent files" "$skill" "the PR changes intent files only, this one included"
+
 gov="$(flat "$GOV")"
 says "governance describes the intent field" "$gov" '**`self_approval: true`** on an intent'
 says "governance: project can forbid it" "$gov" 'any other value forbids both'
+says "governance: only intent files" "$gov" "the PR changes intent files only, this one included"
 template="$(awk '/^## Intent file format/ { s=1 } s && /^```markdown/ { f=1; next } f && /^```/ { exit } f' "$GOV")"
 says "the template block was found" "$template" "status: pending"
 case "$template" in
@@ -58,6 +68,7 @@ for i in 0 1 2; do
   says "$n: dispatch runs the pre-check" "$d" "check-intent-self-approvable <intent.md>"
   says "$n: dispatch writes nothing before a yes" "$d" "write nothing before a yes"
   says "$n: dispatch does not push a merged PR" "$(flat "${DISPATCH[$i]}")" "A merged PR → skip"
+  says "$n: no merge question for a merged PR" "$(flat "${DISPATCH[$i]}")" "or a PR that is already merged → skip silently"
 done
 same "claude and opencode capture bullets identical" "$(cap "${INTENT[0]}")" "$(cap "${INTENT[1]}")"
 same "claude and codex capture bullets identical" "$(cap "${INTENT[0]}")" "$(cap "${INTENT[2]}")"

@@ -36,12 +36,17 @@ Release procedure (harness maintainers):
 - **`merge-intent-pr`** and **`check-intent-approved`** pass the intent to `forge.sh`, so they accept a
   marked intent. The other locks stay: the PR author is the logged-in user, the board is readable and
   nobody asked for changes.
+- **A self-approved PR must change intent files only**, the intent itself included. This also applies to
+  the project-wide setting from #135. `forge.sh self-approval <ref>` now needs `--intent <file>`.
+- **A `self_approval` value other than `true` forbids self-approval wherever it is written**: this
+  checkout, the main checkout or the default branch, also without the `---` lines.
 
 ### Upgrade Notes
 
 - **The flag works in every project by default.** A project where authors must not approve their own
   intents sets `self_approval: false` in `.agents/tracker.md`. Any value but `true` forbids the flag.
-- The project-wide `self_approval: true` setting keeps its behaviour.
+- A project with `self_approval: true` that self-approved a PR with other files in it now needs a real
+  review for that PR.
 - The follow-ups are in `changelogs/version-0.4.0-rc.68.md`.
 
 ## [0.4.0-rc.67] - 2026-12-11

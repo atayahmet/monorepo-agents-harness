@@ -27,8 +27,9 @@
 #                                          (issue #141). Run it BEFORE writing the approval, so a
 #                                          refused PR never leaves a file that says approved. It
 #                                          checks the intent (pending or approved, no other `## Review`),
-#                                          the opt-in, and on a PR: its state, the review board and the
-#                                          author, all through forge.sh. Without --pr it uses the
+#                                          the opt-in, and on a PR: its state, the review board, the
+#                                          author and the changed files (intents only), all through
+#                                          forge.sh. Without --pr it uses the
 #                                          intent's own `pr:`; an intent with no PR needs the opt-in
 #                                          only. Exit 0 = allowed, 1 = refused, 3 = cannot tell.
 #   check-spec <spec.md>               — file exists AND frontmatter has `phase: spec`.
@@ -449,8 +450,8 @@ pr_ref_from_intent() {
   # ships pr: <optional PR URL or #number>, and agents that fill the field by hand just as easily
   # write {{PR_URL}} or {{pr_url}}. Return the same "no PR" answer as an absent field, so the caller
   # asks for --pr instead of being told to fix a field that was never filled in on purpose.
-  case "$raw" in
-    *optional*|*none*|*PR\ URL*|*"{{"*|*"}}"*) return 1 ;;
+  case "$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')" in
+    "optional pr url or #number"|none|"{{"*"}}") return 1 ;;
   esac
   # forge.sh owns the spelling of a ref on every platform. It prints "<n> <ref>" and exits 2 on a
   # ref it cannot read, which is this function's "2".
@@ -476,8 +477,12 @@ case "$cmd" in
       pending|approved) ;;
       *) fail "'$path' has status '${value:-<none>}' - only a pending or approved intent can be self-approved" ;;
     esac
-    if section_present "$path" "Review" && ! review_self_approved "$path"; then
-      fail "'$path' already has a ## Review section without 'Notes: self-approved' - an intent has one Review section, ever"
+    if section_present "$path" "Review"; then
+      review_self_approved "$path" || \
+        fail "'$path' already has a ## Review section without 'Notes: self-approved' - an intent has one Review section, ever"
+    else
+      [ "$value" != "approved" ] || \
+        fail "'$path' says approved but has no ## Review section - fix the record; a section is never invented for it"
     fi
     if [ -z "$pr_ref" ]; then
       pr_status=0

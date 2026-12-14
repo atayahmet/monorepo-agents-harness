@@ -123,10 +123,12 @@ refuses a review on one's own PR. It is allowed in two ways:
   writes it, at capture. It is optional and left out of the template above on purpose: never add it by
   hand for someone else, and never copy it from another intent.
 
-A `self_approval` key in `tracker.md` with any other value forbids both.
+A `self_approval` key in `tracker.md` with any other value forbids both. It counts in this checkout, in
+the main checkout and on the default branch, so an intent branch cut earlier cannot skip it.
 
 Then, and only when `core/scripts/forge.sh self-approval <ref> --intent <intent.md>` confirms that the PR
-author is the logged-in forge user, `--approve` skips `forge.sh approve`, writes `Notes: self-approved` in
+author is the logged-in forge user and that the PR changes intent files only, this one included,
+`--approve` skips `forge.sh approve`, writes `Notes: self-approved` in
 the Review section, and `merge-intent-pr` / `check-intent-approved` (so Dispatch too) accept the PR on the
 developer's in-turn yes plus that section — still refusing it when a reviewer asked for changes. For a
 marked intent, Dispatch can record that section itself: it runs
