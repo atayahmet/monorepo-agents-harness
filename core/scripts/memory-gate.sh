@@ -132,20 +132,15 @@ order_task_dirs() {
 # (line 1 is `---`, key at line start after optional blanks, stop at the closing `---`), so it can never
 # skip what `stage` would call a build. Built-ins only: `read` and `[[ ]]` start no process.
 plan_may_be_build() {
-  local plan="$1/2_plan.md" line n=0
+  local plan="$1/2_plan.md" content
   [ -f "$plan" ] || plan="$1/1_plan.md"
   [ -f "$plan" ] || return 1
-  while IFS= read -r line || [ -n "$line" ]; do
-    n=$((n + 1))
-    if [ "$n" -eq 1 ]; then
-      [[ "$line" =~ ^---[[:space:]]*$ ]] || return 1
-    elif [[ "$line" =~ ^---[[:space:]]*$ ]]; then
-      return 1
-    elif [[ "$line" =~ ^[[:space:]]*build_started[[:space:]]*: ]]; then
-      return 0
-    fi
-  done < "$plan"
-  return 1
+  # One read of the file, then a substring test. A line-by-line `read` loop costs a system call per
+  # chunk on every plan (issue #144 follow-up: 18k calls on a 47-worktree checkout). The substring is
+  # a superset of the frontmatter key: a plan without the word cannot carry the key, and a body
+  # mention only sends the dir to `stage`, which still decides.
+  content="$(<"$plan")" || return 1
+  [[ "$content" == *build_started* ]]
 }
 
 # The task dirs worth enforcing, newest first: the ones that reached the build stage. Picking the
