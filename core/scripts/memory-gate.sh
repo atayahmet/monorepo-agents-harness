@@ -113,44 +113,77 @@ list_task_dirs() {
   if declare -F harness_scan_task_dirs >/dev/null 2>&1; then harness_scan_task_dirs "$ROOT"; fi
 }
 
-# Newest first BY THE DATE IN ITS NAME (see harness_sort_task_dirs — not by file mtime, which a checkout
-# or a rebase moves). Without the library the order is the listing order, which changes what is
-# reported first and nothing else.
-CANDIDATE_DIRS=()
-while IFS= read -r d; do
-  [ -n "$d" ] && CANDIDATE_DIRS+=("$d")
-done < <(if declare -F harness_sort_task_dirs >/dev/null 2>&1; then
-           list_task_dirs | harness_sort_task_dirs
-         else
-           list_task_dirs
-         fi)
-
 # The stage reader is task-state.sh, and it is the only implementation of "which stage is this
 # task in" — the gate asks, it never re-reads the plan itself.
 TASK_STATE="${TASK_STATE:-$RUNTIME_DIR/core/scripts/task-state.sh}"
 [ -f "$TASK_STATE" ] || TASK_STATE="$BUNDLE_DIR/core/scripts/task-state.sh"
 
+# Newest first BY THE DATE IN ITS NAME (see harness_sort_task_dirs — not by file mtime, which a checkout
+# or a rebase moves). Without the library the order is the listing order, which changes what is
+# reported first and nothing else. Reads literal paths on stdin, one per line.
+order_task_dirs() {
+  if declare -F harness_sort_task_dirs >/dev/null 2>&1; then harness_sort_task_dirs; else cat; fi
+}
+
+# plan_may_be_build <dir> — a process-free prefilter, never a second stage reader. `task-state.sh stage`
+# answers `build` only for a plan (2_plan.md, else legacy 1_plan.md) whose frontmatter carries a
+# `build_started` key, so a dir without such a line cannot be one. This only skips: anything it passes
+# still goes to `stage`, which stays the one place that decides. It follows frontmatter_field's reading
+# (line 1 is `---`, key at line start after optional blanks, stop at the closing `---`), so it can never
+# skip what `stage` would call a build. Built-ins only: `read` and `[[ ]]` start no process.
+plan_may_be_build() {
+  local plan="$1/2_plan.md" line n=0
+  [ -f "$plan" ] || plan="$1/1_plan.md"
+  [ -f "$plan" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    if [ "$n" -eq 1 ]; then
+      [[ "$line" =~ ^---[[:space:]]*$ ]] || return 1
+    elif [[ "$line" =~ ^---[[:space:]]*$ ]]; then
+      return 1
+    elif [[ "$line" =~ ^[[:space:]]*build_started[[:space:]]*: ]]; then
+      return 0
+    fi
+  done < "$plan"
+  return 1
+}
+
 # The task dirs worth enforcing, newest first: the ones that reached the build stage. Picking the
 # newest *build* dir rather than the newest dir of the day is what stops a spec written minutes
 # later from moving the gate's attention off a build that is still owed memory.
+#
+# Only a dir whose plan can carry build_started is sorted or handed to the stage reader: both start
+# processes per dir, and a checkout with hundreds of finished task dirs paid for every one of them at
+# every stop (issue #144). plan_may_be_build is a superset of what `stage` answers `build` for, so the
+# result is the same.
 build_dirs=()
 stage_readable=1
-for d in ${CANDIDATE_DIRS[@]+"${CANDIDATE_DIRS[@]}"}; do
-  s=""
-  if [ -f "$TASK_STATE" ]; then
+if [ -f "$TASK_STATE" ]; then
+  planned_dirs=()
+  while IFS= read -r d; do
+    if [ -n "$d" ] && plan_may_be_build "$d"; then planned_dirs+=("$d"); fi
+  done < <(list_task_dirs)
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
     s="$(bash "$TASK_STATE" stage "$d" 2>/dev/null || true)"
-  fi
-  case "$s" in
-    build) build_dirs+=("$d") ;;
-    none|spec|plan) : ;;
-    *) stage_readable=0; break ;;   # the reader is missing or unusable
-  esac
-done
+    case "$s" in
+      build) build_dirs+=("$d") ;;
+      none|spec|plan) : ;;
+      *) stage_readable=0; break ;;   # the reader is missing or unusable
+    esac
+  done < <(printf '%s\n' ${planned_dirs[@]+"${planned_dirs[@]}"} | order_task_dirs)
+else
+  stage_readable=0   # no reader file: the fallback below decides, as it always did
+fi
 if [ "$stage_readable" -eq 0 ]; then
   # No reader means no way to tell a waiting task from a running one. Enforcing the newest dir is
   # what this gate did before and is the safe direction: a gate that cannot read its own stage
-  # must not decide there is nothing to enforce.
-  build_dirs=("${CANDIDATE_DIRS[@]:0:1}")
+  # must not decide there is nothing to enforce. Only here is the whole list sorted.
+  newest=()
+  while IFS= read -r d; do
+    if [ -n "$d" ]; then newest+=("$d"); fi
+  done < <(list_task_dirs | order_task_dirs)
+  if [ "${#newest[@]}" -gt 0 ]; then build_dirs=("${newest[0]}"); fi
 fi
 # No build in flight → the day is a spec, a plan or a research task, and there is nothing to enforce
 # here (issue #17: a spec-only task must be allowed to end). Other checkouts are still reported.
@@ -207,29 +240,6 @@ stop_hook_active() {
 # dirs are not sorted (harness_sort_task_dirs starts several processes per dir, and the order of
 # warning lines does not matter; the scan already lists each dir once), and a dir whose plan cannot be
 # in the build stage never starts a stage reader (issue #138: a process per dir cost ~25 s a stop).
-
-# plan_may_be_build <dir> — a process-free prefilter, never a second stage reader. `task-state.sh stage`
-# answers `build` only for a plan (2_plan.md, else legacy 1_plan.md) whose frontmatter carries a
-# `build_started` key, so a dir without such a line cannot be one. This only skips: anything it passes
-# still goes to `stage`, which stays the one place that decides. It follows frontmatter_field's reading
-# (line 1 is `---`, key at line start after optional blanks, stop at the closing `---`), so it can never
-# skip what `stage` would call a build. Built-ins only: `read` and `[[ ]]` start no process.
-plan_may_be_build() {
-  local plan="$1/2_plan.md" line n=0
-  [ -f "$plan" ] || plan="$1/1_plan.md"
-  [ -f "$plan" ] || return 1
-  while IFS= read -r line || [ -n "$line" ]; do
-    n=$((n + 1))
-    if [ "$n" -eq 1 ]; then
-      [[ "$line" =~ ^---[[:space:]]*$ ]] || return 1
-    elif [[ "$line" =~ ^---[[:space:]]*$ ]]; then
-      return 1
-    elif [[ "$line" =~ ^[[:space:]]*build_started[[:space:]]*: ]]; then
-      return 0
-    fi
-  done < "$plan"
-  return 1
-}
 
 other_checkout_warnings() {
   declare -F harness_worktree_roots >/dev/null 2>&1 || return 0
