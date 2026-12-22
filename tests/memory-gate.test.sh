@@ -543,6 +543,22 @@ new_worktree_fixture; plan_with "$(wt_task_dir empty)" "---\nphase: plan\nbuild_
 silent "#138 an empty build_started is not a build" "$(gate </dev/null)"
 rm -rf "$CNT"
 
+# --- issue #144: the main candidate loop never starts a stage reader for a dir that cannot be in the build stage ---
+# A checkout with many finished task dirs and one build. The counting wrapper must see one stage call
+# (the build's), not one per finished dir, and the build must still be enforced.
+CNT="$(mktemp -d "${TMPDIR:-/tmp}/harness-mg-cnt.XXXXXX")"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/calls"\nexec bash "%s/core/scripts/task-state.sh" "$@"\n' "$CNT" "$REPO" > "$CNT/ts"
+new_fixture; : > "$CNT/calls"
+for n in $(seq 1 25); do
+  d="$(task_dir_on "2026_01_$(printf %02d "$n")" "done$n")"
+  write_spec "$d"; write_plan "$d"; write_memory "$d"; write_verify "$d"
+done
+building "$(task_dir pending144)"
+out="$(TASK_STATE="$CNT/ts" gate </dev/null)"
+is "#144 one stage call for the whole checkout, the build's" "$(grep -c . "$CNT/calls" 2>/dev/null || echo 0)" "1"
+says "#144 the build is still enforced" "$out" "task_${TODAY}_pending144"
+rm -rf "$CNT"
+
 # AC7 — a real commit in a linked worktree: git sets GIT_DIR and GIT_INDEX_FILE for the hook.
 new_worktree_fixture
 ln -s ../../.agents/monorepo-agents-harness/core/scripts/memory-gate.sh "$FIXTURE/.git/hooks/pre-commit"
@@ -651,20 +667,20 @@ says "#103 AC4 no bundle in the worktree: check-kb runs too" "$(commit_in "$WT")
 
 # AC5 — however the link is written.
 marked_fixture; wire_hook "$FIXTURE/.agents/monorepo-agents-harness/core/scripts/memory-gate.sh"
-planned "$(wt_task_dir abs103)"; out="$(commit_in "$WT")"
+building "$(wt_task_dir abs103)"; out="$(commit_in "$WT")"
 lacks "#103 AC5 an absolute link: nothing from the branch" "$(ran)" "branch:"
 says "#103 AC5 an absolute link: main's stage reader" "$(ran)" "main:task-state"
 # pre-commit -> .git/harness-gate -> the gate; both links relative to their own folder
 marked_fixture; ln -s ../.agents/monorepo-agents-harness/core/scripts/memory-gate.sh "$FIXTURE/.git/harness-gate"
 wire_hook ../harness-gate
-planned "$(wt_task_dir chain103)"; out="$(commit_in "$WT")"
+building "$(wt_task_dir chain103)"; out="$(commit_in "$WT")"
 lacks "#103 AC5 a two-step link: nothing from the branch" "$(ran)" "branch:"
 says "#103 AC5 a two-step link: main's stage reader" "$(ran)" "main:task-state"
 
 # A commit in the main checkout gives the hook a relative path, which an exported CDPATH can redirect.
 # The linked bundle sits outside .agents/, so a wrong folder cannot hide behind the checkout's bundle.
 marked_fixture; mkdir -p "$FIXTURE/vendor/h"; cp -R "$REPO/core" "$FIXTURE/vendor/h/core"; mark "$FIXTURE/vendor/h" vendor
-wire_hook ../../vendor/h/core/scripts/memory-gate.sh; planned "$(task_dir cdpath103)"
+wire_hook ../../vendor/h/core/scripts/memory-gate.sh; building "$(task_dir cdpath103)"
 mkdir -p "$WTS/cdp/.git/hooks" "$WTS/cdp/vendor/h/core/scripts"   # the same relative path there
 out="$(export CDPATH="$WTS/cdp"; commit_in "$FIXTURE")"
 says "#103 AC5 with CDPATH exported: the linked bundle's stage reader" "$(ran)" "vendor:task-state"
@@ -674,7 +690,7 @@ says "#103 AC5 with CDPATH exported: the linked bundle's stage reader" "$(ran)" 
 marked_fixture
 if [ -d "$FIXTURE/.agents/monorepo-agents-harness/Core" ]; then
   wire_hook ../../.agents/monorepo-agents-harness/Core/Scripts/memory-gate.sh
-  planned "$(wt_task_dir case103)"; out="$(commit_in "$WT")"
+  building "$(wt_task_dir case103)"; out="$(commit_in "$WT")"
   lacks "#103 AC5 a link in another letter case: nothing from the branch" "$(ran)" "branch:"
   says "#103 AC5 a link in another letter case: main's stage reader" "$(ran)" "main:task-state"
 else
@@ -682,7 +698,7 @@ else
 fi
 
 # AC6 — called by path in a worktree (CI, the Stop hooks), the gate still runs that checkout's bundle.
-marked_fixture; planned "$(wt_task_dir path103)"
+marked_fixture; building "$(wt_task_dir path103)"
 for mode in "" --json; do
   : > "$RAN"; ( cd "$WT" && $S/memory-gate.sh $mode >/dev/null 2>&1 </dev/null )
   for f in harness-common task-state detect-monorepo-framework; do
@@ -701,7 +717,7 @@ lacks "#103 AC7 and nothing from the main checkout" "$(ran)" "main:"
 says "#103 AC7 and still blocks" "$out" "exit=1"
 
 # AC8 — a caller's RUNTIME_DIR wins.
-marked_fixture; wire_hook; planned "$(wt_task_dir override103)"
+marked_fixture; wire_hook; building "$(wt_task_dir override103)"
 mkdir -p "$WTS/alt"; cp -R "$REPO/core" "$WTS/alt/core"; mark "$WTS/alt" alt
 out="$(export RUNTIME_DIR="$WTS/alt"; commit_in "$WT")"
 says "#103 AC8 RUNTIME_DIR names the stage reader" "$(ran)" "alt:task-state"
@@ -725,11 +741,12 @@ for co in "$FIXTURE" "$WT"; do
   out="$(commit_in "$co")"
   says "#103 AC9 from the $where: the commit passes" "$out" "exit=0"
   says "#103 AC9 from the $where: main's gate runs" "$(ran)" "main:memory-gate"
-  says "#103 AC9 from the $where: main's stage reader runs" "$(ran)" "main:task-state"
   lacks "#103 AC9 from the $where: nothing from the branch" "$(ran)" "branch:"
 done
 building "$WT/.agents/artifacts/task_${TODAY}_owed103"
-says "#103 AC9 and the line's exit code blocks the commit" "$(commit_in "$WT")" "exit=1"
+out="$(commit_in "$WT")"
+says "#103 AC9 and the line's exit code blocks the commit" "$out" "exit=1"
+says "#103 AC9 and the block runs main's stage reader" "$(ran)" "main:task-state"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
