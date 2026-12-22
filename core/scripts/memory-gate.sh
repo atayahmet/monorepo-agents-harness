@@ -16,8 +16,8 @@
 #                                   its spec (1_spec.md, or legacy 2_spec.md), 3_memory.md, or
 #                                   (when required) 4_verify.md. Works with ANY agent — or none.
 #   --json (Claude Code Stop hook): print a {"decision":"block",...} JSON object under those same
-#                                   conditions (plus any `systemMessage` warning); with only a
-#                                   warning, a `systemMessage` alone; silent exit 0 otherwise.
+#                                   conditions; silent exit 0 otherwise. Other checkouts are not
+#                                   scanned here (issue #144).
 #                                   Reads the hook's own input and stands down silently when
 #                                   `stop_hook_active` is true, so a block can never repeat itself.
 #
@@ -29,7 +29,7 @@
 #
 # Other checkouts of the repository (issue #91): a build-stage task there that is missing memory or
 # verify is a WARNING, never a block — another session may own that checkout, and its own commit and
-# stop gates block there. It goes to stderr by default, and to `systemMessage` in --json mode.
+# stop gates block there. It goes to stderr in default mode only; the --json Stop hook does not scan.
 #
 # 4_verify.md (Feedback Loop enforcement) is only required when the spec's "## Test /
 # verification plan" section is not N/A — mirrors the existing research-only exemption for
@@ -132,20 +132,15 @@ order_task_dirs() {
 # (line 1 is `---`, key at line start after optional blanks, stop at the closing `---`), so it can never
 # skip what `stage` would call a build. Built-ins only: `read` and `[[ ]]` start no process.
 plan_may_be_build() {
-  local plan="$1/2_plan.md" line n=0
+  local plan="$1/2_plan.md" content
   [ -f "$plan" ] || plan="$1/1_plan.md"
   [ -f "$plan" ] || return 1
-  while IFS= read -r line || [ -n "$line" ]; do
-    n=$((n + 1))
-    if [ "$n" -eq 1 ]; then
-      [[ "$line" =~ ^---[[:space:]]*$ ]] || return 1
-    elif [[ "$line" =~ ^---[[:space:]]*$ ]]; then
-      return 1
-    elif [[ "$line" =~ ^[[:space:]]*build_started[[:space:]]*: ]]; then
-      return 0
-    fi
-  done < "$plan"
-  return 1
+  # One read of the file, then a substring test. A line-by-line `read` loop costs a system call per
+  # chunk on every plan (issue #144 follow-up: 18k calls on a 47-worktree checkout). The substring is
+  # a superset of the frontmatter key: a plan without the word cannot carry the key, and a body
+  # mention only sends the dir to `stage`, which still decides.
+  content="$(<"$plan")" || return 1
+  [[ "$content" == *build_started* ]]
 }
 
 # The task dirs worth enforcing, newest first: the ones that reached the build stage. Picking the
@@ -163,15 +158,25 @@ if [ -f "$TASK_STATE" ]; then
   while IFS= read -r d; do
     if [ -n "$d" ] && plan_may_be_build "$d"; then planned_dirs+=("$d"); fi
   done < <(list_task_dirs)
+  ordered_dirs=()
   while IFS= read -r d; do
-    [ -n "$d" ] || continue
-    s="$(bash "$TASK_STATE" stage "$d" 2>/dev/null || true)"
-    case "$s" in
-      build) build_dirs+=("$d") ;;
-      none|spec|plan) : ;;
-      *) stage_readable=0; break ;;   # the reader is missing or unusable
-    esac
+    if [ -n "$d" ]; then ordered_dirs+=("$d"); fi
   done < <(printf '%s\n' ${planned_dirs[@]+"${planned_dirs[@]}"} | order_task_dirs)
+  if [ "${#ordered_dirs[@]}" -gt 0 ]; then
+    # One reader process for every candidate, not one per dir: a process per dir dominated the stop
+    # on macOS (issue #144). The answers come back one per line, in argument order.
+    stages_out=()
+    while IFS= read -r s; do stages_out+=("$s"); done < <(bash "$TASK_STATE" stages ${ordered_dirs[@]+"${ordered_dirs[@]}"} 2>/dev/null || true)
+    if [ "${#stages_out[@]}" -ne "${#ordered_dirs[@]}" ]; then stage_readable=0; fi
+    for i in "${!ordered_dirs[@]}"; do
+      [ "$stage_readable" -eq 1 ] || break
+      case "${stages_out[$i]:-}" in
+        build) build_dirs+=("${ordered_dirs[$i]}") ;;
+        none|spec|plan) : ;;
+        *) stage_readable=0 ;;   # the reader is missing or unusable
+      esac
+    done
+  fi
 else
   stage_readable=0   # no reader file: the fallback below decides, as it always did
 fi
@@ -288,7 +293,9 @@ if [ "$JSON_MODE" -eq 1 ]; then
     reason="agent-workflow: Task is ending but ${dir#"$ROOT"/} is missing: ${json_missing[*]}. Write the missing artifact(s) following the agent-workflow skill templates, then you may stop."
     break
   done
-  warnings="$(other_checkout_warnings)" || warnings=""
+  # The Stop hook does not scan the other checkouts (issue #144): that scan costs a process set per
+  # worktree on every stop, and its warning is not a block. Commit and CI (default mode) still report it.
+  warnings=""
   [ -n "$reason$warnings" ] || exit 0
   command -v jq >/dev/null 2>&1 || exit 0   # fail-open without jq
   # `|| exit 0` covers a jq that is present but unusable: a Stop hook must never exit non-zero

@@ -17,6 +17,27 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.70] - 2026-12-22
+
+### Changed
+
+- **The memory-gate's Stop hook is faster** (issue #146, follow-up to #144). On a checkout with many
+  worktrees and task directories the hook took tens of seconds per stop. Four changes:
+  - The Stop hook (`--json`) no longer scans the other checkouts for unfinished builds. That scan
+    ran `git` and several processes per worktree on every stop. Default mode (commit and CI) still
+    runs it and prints the warning on stderr.
+  - `task-state.sh stages <dir>...` answers the stage of many task directories in one process. The
+    gate uses it once instead of starting one process per directory.
+  - `harness_sort_task_dirs` makes one `stat` call for all directories and no process per directory.
+    Its order is unchanged.
+  - `plan_may_be_build` reads each plan once instead of line by line.
+
+### Upgrade Notes
+
+- **Behavior change for the Stop hook.** The Stop hook no longer reports an unfinished build in
+  another worktree. It still blocks on the checkout's own unfinished build. Commit and CI still
+  report the other worktrees' builds as before. No manual steps.
+
 ## [0.4.0-rc.69] - 2026-12-22
 
 ### Fixed

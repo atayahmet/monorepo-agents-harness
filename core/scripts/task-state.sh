@@ -147,6 +147,8 @@ cmd="${1:-}"
 path="${2:-}"
 [ -n "$path" ] || { echo "usage: task-state.sh $cmd <path>" >&2; exit 2; }
 shift 2 2>/dev/null || true
+# `stages` takes any number of dirs: the first is $path, the rest come through the loop below.
+stage_dirs=(); [ "$cmd" = stages ] && stage_dirs=("$path")
 
 # Options, each allowed only by the subcommands that read it. --pr is the PR that carries the human
 # approval; --yes is the developer's in-turn answer to "merge it now?"; --reject is merge-intent-pr's
@@ -180,7 +182,7 @@ while [ $# -gt 0 ]; do
       commit_ref="$2"; shift 2 ;;
     --write)
       case "$cmd" in sync-commits) commit_write=1; shift ;; *) opt_err "$1" ;; esac ;;
-    *) opt_err "$1" ;;
+    *) if [ "$cmd" = stages ]; then stage_dirs+=("$1"); shift; else opt_err "$1"; fi ;;
   esac
 done
 
@@ -201,6 +203,28 @@ frontmatter_field() {
 }
 
 fail() { echo "task-state: $cmd — $1" >&2; exit 1; }
+
+# stage_of <dir> — the one answer to "which stage is this task in": build, plan, spec or none. Used by
+# `stage` (one dir) and `stages` (many dirs in one process, for the gate). Exits 0 whatever it finds.
+stage_of() {
+  local dir="$1" spec plan
+  if [ ! -d "$dir" ]; then printf 'none\n'; return 0; fi
+  # Legacy layout backcompat, same as the gate: a pre-rename task dir exposes its spec as
+  # 2_spec.md and its plan as 1_plan.md.
+  spec="$dir/1_spec.md"; [ -f "$spec" ] || spec="$dir/2_spec.md"
+  plan="$dir/2_plan.md"; [ -f "$plan" ] || plan="$dir/1_plan.md"
+  # The marker is asked first, and it is the only signal that counts on its own. A build whose
+  # spec was deleted afterwards is still a build — and the gate must be able to say so, rather
+  # than read the dir as "nothing started".
+  if [ -f "$plan" ] && [ -n "$(frontmatter_field "$plan" build_started || true)" ]; then
+    printf 'build\n'
+  elif [ -f "$spec" ]; then
+    if [ -f "$plan" ]; then printf 'plan\n'; else printf 'spec\n'; fi
+  else
+    printf 'none\n'
+  fi
+}
+
 
 # prior_art_warning <plan.md> — advisory, never a failure. The plan's `## Related prior work` section
 # records whether the knowledge base was queried before the plan, as a `- KB:` line naming the pages
@@ -856,25 +880,12 @@ case "$cmd" in
   stage)
     # The one answer to "which stage is this task in". Exits 0 whatever it finds — a caller asks this
     # to decide what to enforce, and a dir with no spec is a legitimate answer, not an error.
-    dir="$path"
-    if [ ! -d "$dir" ]; then
-      printf 'none\n'
-      exit 0
-    fi
-    # Legacy layout backcompat, same as the gate: a pre-rename task dir exposes its spec as
-    # 2_spec.md and its plan as 1_plan.md.
-    spec="$dir/1_spec.md"; [ -f "$spec" ] || spec="$dir/2_spec.md"
-    plan="$dir/2_plan.md"; [ -f "$plan" ] || plan="$dir/1_plan.md"
-    # The marker is asked first, and it is the only signal that counts on its own. A build whose
-    # spec was deleted afterwards is still a build — and the gate must be able to say so, rather
-    # than read the dir as "nothing started".
-    if [ -f "$plan" ] && [ -n "$(frontmatter_field "$plan" build_started || true)" ]; then
-      printf 'build\n'
-    elif [ -f "$spec" ]; then
-      if [ -f "$plan" ]; then printf 'plan\n'; else printf 'spec\n'; fi
-    else
-      printf 'none\n'
-    fi
+    stage_of "$path"
+    ;;
+  stages)
+    # The same answer for every dir given, one per line in argument order, from the same function.
+    # The gate asks once for all its candidates: a process per dir dominated the stop on macOS (#144).
+    for d in ${stage_dirs[@]+"${stage_dirs[@]}"}; do stage_of "$d"; done
     ;;
   mark-build)
     [ -f "$path" ] || fail "plan file '$path' missing"
