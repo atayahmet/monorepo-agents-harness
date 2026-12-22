@@ -17,6 +17,21 @@ Release procedure (harness maintainers):
    add the manifest row instead (`changelogs/README.md`).
 4. Commit and tag the upstream repo as `vX.Y.Z` (`git tag -a vX.Y.Z -m … && git push origin vX.Y.Z`).
 
+## [0.4.0-rc.69] - 2026-12-22
+
+### Fixed
+
+- **The memory-gate's Stop hook no longer starts a process per finished task dir** (issue #144). The
+  main candidate loop sorted every task dir in the checkout and ran `task-state.sh stage` on each one,
+  so a checkout with hundreds of old task dirs took tens of seconds per stop. The gate now applies the
+  same process-free prefilter that issue #138 added to the cross-checkout scan: only a plan that
+  carries `build_started` is sorted or staged. The decision is unchanged, and when the stage reader is
+  unreadable the gate still enforces the newest dir.
+
+### Upgrade Notes
+
+- No manual steps. An installed copy picks up the fix on sync, and no command needs to run.
+
 ## [0.4.0-rc.68] - 2026-12-14
 
 ### Added
