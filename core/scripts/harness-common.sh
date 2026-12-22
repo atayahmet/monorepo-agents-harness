@@ -169,16 +169,33 @@ harness_task_dirs_newest_first() {
 # The same order for LITERAL paths, one per line on stdin. Use this one when the paths are already
 # known: a repo path that contains a glob character is not a pattern here. Duplicates are dropped.
 harness_sort_task_dirs() {
-  local d base dt mt
+  local d base dt i m flavor re='[0-9][0-9][0-9][0-9][_-][0-9][0-9][_-][0-9][0-9]'
   local -x LC_ALL=C   # paths are bytes: in a UTF-8 locale the BSD tools stop at an invalid one
+  local -a paths=() mts=()
   while IFS= read -r d; do
-    [ -n "$d" ] || continue
-    base="$(basename "$d")"
-    dt="$(printf '%s\n' "$base" | grep -oE '[0-9]{4}[_-][0-9]{2}[_-][0-9]{2}' | head -1 | sed 's/[-]/_/g' || true)"
-    [ -n "$dt" ] || dt="0000_00_00"
-    # `stat -c` is GNU, `stat -f %m` is BSD/macOS; a dir we cannot stat just sorts by its date.
-    mt="$(stat -c %Y "$d" 2>/dev/null || stat -f %m "$d" 2>/dev/null || echo 0)"
-    printf '%s\t%s\t%s\n' "$dt" "${mt:-0}" "$d"
+    [ -n "$d" ] && paths+=("$d")
+  done
+  [ "${#paths[@]}" -gt 0 ] || return 0
+  # One stat for every dir, not one process per dir: a process costs far more than the sort itself on
+  # macOS (issue #144). `stat -c` is GNU, `stat -f %m` is BSD/macOS; the flavour is decided once.
+  if stat -c %Y / >/dev/null 2>&1; then flavor=gnu; else flavor=bsd; fi
+  if [ "$flavor" = gnu ]; then mts=( $(stat -c %Y "${paths[@]}" 2>/dev/null || true) )
+  else mts=( $(stat -f %m "${paths[@]}" 2>/dev/null || true) ); fi
+  if [ "${#mts[@]}" -ne "${#paths[@]}" ]; then
+    # A dir that cannot be statted (gone, or unreadable) makes the batch short: fall back to one stat
+    # each, where such a dir sorts as mtime 0 by its date.
+    mts=()
+    for d in "${paths[@]}"; do
+      if [ "$flavor" = gnu ]; then m="$(stat -c %Y "$d" 2>/dev/null || true)"
+      else m="$(stat -f %m "$d" 2>/dev/null || true)"; fi
+      mts+=("${m:-0}")
+    done
+  fi
+  for i in "${!paths[@]}"; do
+    d="${paths[$i]}"
+    base="${d%/}"; base="${base##*/}"
+    if [[ "$base" =~ $re ]]; then dt="${BASH_REMATCH[0]//-/_}"; else dt="0000_00_00"; fi
+    printf '%s\t%s\t%s\n' "$dt" "${mts[$i]:-0}" "$d"
   done | LC_ALL=C sort -t$'\t' -k1,1r -k2,2nr | cut -f3- | awk '!seen[$0]++'
 }
 

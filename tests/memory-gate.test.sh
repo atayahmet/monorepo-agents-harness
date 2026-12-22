@@ -748,5 +748,20 @@ out="$(commit_in "$WT")"
 says "#103 AC9 and the line's exit code blocks the commit" "$out" "exit=1"
 says "#103 AC9 and the block runs main's stage reader" "$(ran)" "main:task-state"
 
+# --- issue #144: every candidate is asked of the stage reader in ONE process --------------------------
+# A build-stage dir costs a process per stage call on macOS, so the gate asks once for the whole list.
+# Twelve built dirs, all with their memory and verify: one reader call, and none of them blocks.
+CNT="$(mktemp -d "${TMPDIR:-/tmp}/harness-mg-cnt.XXXXXX")"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/calls"\nexec bash "%s/core/scripts/task-state.sh" "$@"\n' "$CNT" "$REPO" > "$CNT/ts"
+new_fixture; : > "$CNT/calls"
+for n in $(seq 1 12); do
+  d="$(task_dir_on "2026_02_$(printf %02d "$n")" "built$n")"
+  building "$d"; write_memory "$d"; write_verify "$d"
+done
+out="$(TASK_STATE="$CNT/ts" gate --json </dev/null)"
+is "#144 twelve build dirs are asked in one reader call" "$(grep -c . "$CNT/calls" 2>/dev/null || echo 0)" "1"
+silent "#144 and the built, verified dirs do not block" "$out"
+rm -rf "$CNT"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -158,15 +158,25 @@ if [ -f "$TASK_STATE" ]; then
   while IFS= read -r d; do
     if [ -n "$d" ] && plan_may_be_build "$d"; then planned_dirs+=("$d"); fi
   done < <(list_task_dirs)
+  ordered_dirs=()
   while IFS= read -r d; do
-    [ -n "$d" ] || continue
-    s="$(bash "$TASK_STATE" stage "$d" 2>/dev/null || true)"
-    case "$s" in
-      build) build_dirs+=("$d") ;;
-      none|spec|plan) : ;;
-      *) stage_readable=0; break ;;   # the reader is missing or unusable
-    esac
+    if [ -n "$d" ]; then ordered_dirs+=("$d"); fi
   done < <(printf '%s\n' ${planned_dirs[@]+"${planned_dirs[@]}"} | order_task_dirs)
+  if [ "${#ordered_dirs[@]}" -gt 0 ]; then
+    # One reader process for every candidate, not one per dir: a process per dir dominated the stop
+    # on macOS (issue #144). The answers come back one per line, in argument order.
+    stages_out=()
+    while IFS= read -r s; do stages_out+=("$s"); done < <(bash "$TASK_STATE" stages ${ordered_dirs[@]+"${ordered_dirs[@]}"} 2>/dev/null || true)
+    if [ "${#stages_out[@]}" -ne "${#ordered_dirs[@]}" ]; then stage_readable=0; fi
+    for i in "${!ordered_dirs[@]}"; do
+      [ "$stage_readable" -eq 1 ] || break
+      case "${stages_out[$i]:-}" in
+        build) build_dirs+=("${ordered_dirs[$i]}") ;;
+        none|spec|plan) : ;;
+        *) stage_readable=0 ;;   # the reader is missing or unusable
+      esac
+    done
+  fi
 else
   stage_readable=0   # no reader file: the fallback below decides, as it always did
 fi
