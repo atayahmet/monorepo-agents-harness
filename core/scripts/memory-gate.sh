@@ -16,8 +16,8 @@
 #                                   its spec (1_spec.md, or legacy 2_spec.md), 3_memory.md, or
 #                                   (when required) 4_verify.md. Works with ANY agent — or none.
 #   --json (Claude Code Stop hook): print a {"decision":"block",...} JSON object under those same
-#                                   conditions (plus any `systemMessage` warning); with only a
-#                                   warning, a `systemMessage` alone; silent exit 0 otherwise.
+#                                   conditions; silent exit 0 otherwise. Other checkouts are not
+#                                   scanned here (issue #144).
 #                                   Reads the hook's own input and stands down silently when
 #                                   `stop_hook_active` is true, so a block can never repeat itself.
 #
@@ -29,7 +29,7 @@
 #
 # Other checkouts of the repository (issue #91): a build-stage task there that is missing memory or
 # verify is a WARNING, never a block — another session may own that checkout, and its own commit and
-# stop gates block there. It goes to stderr by default, and to `systemMessage` in --json mode.
+# stop gates block there. It goes to stderr in default mode only; the --json Stop hook does not scan.
 #
 # 4_verify.md (Feedback Loop enforcement) is only required when the spec's "## Test /
 # verification plan" section is not N/A — mirrors the existing research-only exemption for
@@ -293,7 +293,9 @@ if [ "$JSON_MODE" -eq 1 ]; then
     reason="agent-workflow: Task is ending but ${dir#"$ROOT"/} is missing: ${json_missing[*]}. Write the missing artifact(s) following the agent-workflow skill templates, then you may stop."
     break
   done
-  warnings="$(other_checkout_warnings)" || warnings=""
+  # The Stop hook does not scan the other checkouts (issue #144): that scan costs a process set per
+  # worktree on every stop, and its warning is not a block. Commit and CI (default mode) still report it.
+  warnings=""
   [ -n "$reason$warnings" ] || exit 0
   command -v jq >/dev/null 2>&1 || exit 0   # fail-open without jq
   # `|| exit 0` covers a jq that is present but unusable: a Stop hook must never exit non-zero

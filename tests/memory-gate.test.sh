@@ -464,8 +464,9 @@ says "#91 AC4 it names the task" "$out" "apps/api/.agents/artifacts/task_${TODAY
 says "#91 AC4 it names the missing files" "$out" "3_memory.md 4_verify.md"
 j="$(gate --json </dev/null)"
 is "#91 AC4 --json exits 0" "$(gate_code --json </dev/null)" "0"
-says "#91 AC4 --json carries a systemMessage" "$(printf '%s' "$j" | jq -r '.systemMessage // empty' 2>/dev/null)" "task_${TODAY}_wt_owed"
-is "#91 AC4 --json has no decision" "$(printf '%s' "$j" | jq -r 'has("decision")' 2>/dev/null)" "false"
+is "#91 AC4 --json carries no systemMessage (Stop hook does not scan other checkouts)" "$(printf '%s' "$j" | jq -r '.systemMessage // empty' 2>/dev/null)" ""
+silent "#91 AC4 --json prints nothing: no block, no warning" "$j"
+says "#91 AC4 default mode still warns about the other checkout" "$(gate </dev/null)" "task_${TODAY}_wt_owed"
 write_memory "$d"
 says "#91 AC4 a missing verify alone is named" "$(gate </dev/null)" "missing: 4_verify.md"
 
@@ -480,7 +481,8 @@ says "#91 AC5 and the warning" "$out" "task_${TODAY}_wt_owed"
 j="$(gate --json </dev/null)"
 is "#91 AC5 --json blocks" "$(printf '%s' "$j" | jq -r '.decision // empty' 2>/dev/null)" "block"
 lacks "#91 AC5 the block reason names only this checkout" "$(printf '%s' "$j" | jq -r '.reason // empty' 2>/dev/null)" "wt_owed"
-says "#91 AC5 the warning rides beside it" "$(printf '%s' "$j" | jq -r '.systemMessage // empty' 2>/dev/null)" "wt_owed"
+is "#91 AC5 --json carries no warning" "$(printf '%s' "$j" | jq -r '.systemMessage // empty' 2>/dev/null)" ""
+says "#91 AC5 default mode keeps the warning beside the block" "$(gate </dev/null)" "wt_owed"
 
 # AC6 — no noise.
 new_worktree_fixture; d="$(wt_task_dir done_task)"; building "$d"; write_memory "$d"; write_verify "$d"
@@ -523,7 +525,8 @@ says "#138 a build-stage dir still warns" "$out" "task_${TODAY}_marked"
 lacks "#138 and only that one" "$out" "task_${TODAY}_idle"
 is "#138 the stage reader runs for it alone" "$(stage_calls_in "$WT")" "1"
 j="$(TASK_STATE="$CNT/ts" gate --json </dev/null)"
-says "#138 --json carries the same warning" "$(printf '%s' "$j" | jq -r '.systemMessage // empty' 2>/dev/null)" "task_${TODAY}_marked"
+is "#138 --json carries no warning" "$(printf '%s' "$j" | jq -r '.systemMessage // empty' 2>/dev/null)" ""
+says "#138 default mode still warns" "$(TASK_STATE="$CNT/ts" gate </dev/null)" "task_${TODAY}_marked"
 
 # What `stage` counts as a build, the prefilter must pass: legacy plan name, indented key.
 new_worktree_fixture; plan_with "$(wt_task_dir legacy)" "---\nphase: plan\n$M138\n---\n" 1_plan.md
